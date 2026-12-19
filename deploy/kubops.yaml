@@ -1,13 +1,20 @@
-# kubops: deploy into the namespace it operates on.
-#   kubectl -n <namespace> apply -f deploy/kubops.yaml
-# The ServiceAccount can only act on its own namespace (Role, not ClusterRole).
+# kubops: one instance, a namespace picker, one technical user.
+#   kubectl -n <home-namespace> apply -f deploy/kubops.yaml
+#
+# The technical user is the `kubops` ServiceAccount below. What it may do is the `kubops`
+# ClusterRole; WHERE it may do it is decided by RoleBindings, one per namespace:
+#   - the RoleBinding below grants the home namespace;
+#   - deploy/namespace-access.yaml grants each further namespace.
+# The ClusterRole alone grants nothing (it is never bound cluster-wide), so the user can only
+# touch the namespaces you bind AND list in `namespaces` in the ConfigMap below.
+# Creating the ClusterRole needs cluster-level rights, once.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: kubops
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
+kind: ClusterRole
 metadata:
   name: kubops
 rules:
@@ -31,12 +38,12 @@ rules:
     verbs: [get, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
+kind: RoleBinding # grants the home namespace
 metadata:
   name: kubops
 roleRef:
   apiGroup: rbac.authorization.k8s.io
-  kind: Role
+  kind: ClusterRole
   name: kubops
 subjects:
   - kind: ServiceAccount
@@ -64,6 +71,10 @@ data:
       { "label": "Disk", "command": "df -h" },
       { "label": "Processes", "command": "ps aux" }
     ]
+  # Namespaces offered by the picker, the first one being the default.
+  # Each one also needs a RoleBinding (deploy/namespace-access.yaml), or calls there are refused.
+  # Empty = only the namespace kubops runs in.
+  namespaces: ""
   # One regular expression per line. Empty = any command allowed.
   exec-allowlist: |
     ^hostname$
@@ -103,9 +114,16 @@ spec:
             # it must set this header with the user's identity.
             - { name: KUBOPS_USER_HEADER, value: x-forwarded-user }
             - { name: KUBOPS_QUICK_COMMANDS_FILE, value: /config/quick-commands.json }
+            - name: KUBOPS_NAMESPACES
+              valueFrom: { configMapKeyRef: { name: kubops, key: namespaces, optional: true } }
+            # To act as an existing technical user instead of the ServiceAccount, store its kubeconfig
+            # in a Secret (kubectl create secret generic kubops-kubeconfig --from-file=config=<file>)
+            # and uncomment this, plus the matching volume and volumeMount below.
+            # - { name: KUBECONFIG, value: /kubeconfig/config }
             - name: KUBOPS_EXEC_ALLOWLIST
               valueFrom: { configMapKeyRef: { name: kubops, key: exec-allowlist } }
           volumeMounts:
+            # - { name: kubeconfig, mountPath: /kubeconfig, readOnly: true }
             - { name: journal, mountPath: /data }
             - { name: config, mountPath: /config, readOnly: true }
           readinessProbe:
@@ -120,6 +138,8 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
       volumes:
+        # - name: kubeconfig
+        #   secret: { secretName: kubops-kubeconfig }
         - name: journal
           persistentVolumeClaim: { claimName: kubops-journal }
         - name: config

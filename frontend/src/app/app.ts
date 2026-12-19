@@ -2,6 +2,7 @@ import { Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { Api } from './core/api';
 import { AuthStore } from './core/auth';
+import { NamespaceStore } from './core/namespace';
 import { Ui } from './core/ui';
 
 @Component({
@@ -12,7 +13,18 @@ import { Ui } from './core/ui';
     <header class="topbar">
       <span class="brand">kubops</span>
       @if (api.session.value(); as s) {
-        <span class="ns" title="Namespace">{{ s.namespace }}</span>
+        @if (ns.options().length > 1) {
+          <label class="ns picker">
+            <span class="sr-only">Namespace</span>
+            <select [value]="ns.current()" (change)="ns.select($any($event.target).value)" aria-label="Namespace">
+              @for (n of ns.options(); track n) {
+                <option [value]="n" [selected]="n === ns.current()">{{ n }}</option>
+              }
+            </select>
+          </label>
+        } @else {
+          <span class="ns" title="Namespace">{{ ns.current() }}</span>
+        }
         <span class="user muted ellipsis">{{ s.user }}</span>
         @if (auth.token()) {
           <button class="icon small" (click)="signOut()" aria-label="Sign out">⎋</button>
@@ -56,6 +68,7 @@ import { Ui } from './core/ui';
 export class App {
   protected readonly api = inject(Api);
   protected readonly auth = inject(AuthStore);
+  protected readonly ns = inject(NamespaceStore);
   protected readonly ui = inject(Ui);
   protected readonly tabs = [
     { path: '/apps', label: 'Apps', icon: '▦' },

@@ -64,12 +64,22 @@ export function createApp(cfg: Config, cluster: Cluster, journal: Journal) {
   app.set('trust proxy', true);
   app.use(express.json({ limit: '32kb' }));
 
+  const allowed = new Set(cfg.namespaces);
+  const nsParam = (req: Request): string | undefined => (typeof req.params.ns === 'string' ? req.params.ns : undefined);
   const base = (req: Request) => ({
     requestId: req.requestId,
     user: req.user,
     clientIp: req.ip,
+    namespace: nsParam(req),
     api: `${req.method} ${req.originalUrl}`,
   });
+
+  /** The namespace of a /ns/:ns/... route, once checked against KUBOPS_NAMESPACES. */
+  const nsOf = (req: Request): string => {
+    const ns = nsParam(req) ?? '';
+    if (!allowed.has(ns)) throw new HttpError(403, `namespace "${ns}" is not enabled in kubops`);
+    return ns;
+  };
 
   /**
    * Runs an operation and journals it, whatever the outcome.
@@ -84,6 +94,7 @@ export function createApp(cfg: Config, cluster: Cluster, journal: Journal) {
   ) {
     const started = performance.now();
     try {
+      if (nsParam(req) !== undefined) nsOf(req);
       const result = await fn();
       const entry = { ...base(req), ...meta, outcome: 'ok' as const, status: 200, durationMs: Math.round(performance.now() - started) };
       if (meta.kind !== 'read' || cfg.journalReads) journal.record({ ...entry, ...extra?.(result) });
@@ -141,19 +152,24 @@ export function createApp(cfg: Config, cluster: Cluster, journal: Journal) {
   api.get('/session', (req, res) => {
     res.json({
       user: req.user,
-      namespace: cluster.namespace,
+      namespace: cfg.namespace,
+      namespaces: cfg.namespaces,
       quickCommands: cfg.quickCommands,
       execRestricted: cfg.execAllowlist.length > 0,
     });
   });
 
+  // Everything that touches the cluster lives under /api/ns/:ns/...
+  const nsApi = express.Router({ mergeParams: true });
+  api.use('/ns/:ns', nsApi);
+
   // --- reads ------------------------------------------------------------------
-  api.get('/pods', (req, res) => journaled(req, res, { kind: 'read', action: 'pods.list' }, () => cluster.listPods()));
-  api.get('/workloads', (req, res) =>
-    journaled(req, res, { kind: 'read', action: 'workloads.list' }, () => cluster.listWorkloads()),
+  nsApi.get('/pods', (req, res) => journaled(req, res, { kind: 'read', action: 'pods.list' }, () => cluster.listPods(nsOf(req))));
+  nsApi.get('/workloads', (req, res) =>
+    journaled(req, res, { kind: 'read', action: 'workloads.list' }, () => cluster.listWorkloads(nsOf(req))),
   );
-  api.get('/events', (req, res) => journaled(req, res, { kind: 'read', action: 'events.list' }, () => cluster.listEvents()));
-  api.get('/pods/:name/logs', (req, res) => {
+  nsApi.get('/events', (req, res) => journaled(req, res, { kind: 'read', action: 'events.list' }, () => cluster.listEvents(nsOf(req))));
+  nsApi.get('/pods/:name/logs', (req, res) => {
     const pod = req.params.name;
     const params = {
       container: typeof req.query.container === 'string' && req.query.container ? req.query.container : undefined,
@@ -163,19 +179,19 @@ export function createApp(cfg: Config, cluster: Cluster, journal: Journal) {
     return journaled(req, res, { kind: 'read', action: 'pod.logs', target: `pod/${pod}`, params }, async () => {
       name(pod, 'pod name');
       if (params.container) name(params.container, 'container name');
-      return { text: await cluster.podLogs(pod, params) };
+      return { text: await cluster.podLogs(nsOf(req), pod, params) };
     });
   });
 
   // --- writes -----------------------------------------------------------------
-  api.delete('/pods/:name', (req, res) =>
+  nsApi.delete('/pods/:name', (req, res) =>
     journaled(req, res, { kind: 'write', action: 'pod.delete', target: `pod/${req.params.name}` }, async () => {
-      await cluster.deletePod(name(req.params.name, 'pod name'));
+      await cluster.deletePod(nsOf(req), name(req.params.name, 'pod name'));
       return { ok: true };
     }),
   );
 
-  api.post('/workloads/:kind/:name/scale', (req, res) => {
+  nsApi.post('/workloads/:kind/:name/scale', (req, res) => {
     const replicas = req.body?.replicas;
     return journaled(
       req,
@@ -184,21 +200,21 @@ export function createApp(cfg: Config, cluster: Cluster, journal: Journal) {
       async () => {
         const ref = workloadRef(req);
         if (!Number.isInteger(replicas) || replicas < 0 || replicas > 100) throw new HttpError(400, 'replicas must be an integer between 0 and 100');
-        await cluster.scale(ref, replicas);
+        await cluster.scale(nsOf(req), ref, replicas);
         return { ok: true };
       },
     );
   });
 
-  api.post('/workloads/:kind/:name/restart', (req, res) =>
+  nsApi.post('/workloads/:kind/:name/restart', (req, res) =>
     journaled(req, res, { kind: 'write', action: 'workload.restart', target: `${req.params.kind}/${req.params.name}` }, async () => {
-      await cluster.restart(workloadRef(req));
+      await cluster.restart(nsOf(req), workloadRef(req));
       return { ok: true };
     }),
   );
 
   // --- shell ------------------------------------------------------------------
-  api.post('/pods/:name/exec', (req, res) => {
+  nsApi.post('/pods/:name/exec', (req, res) => {
     const command = typeof req.body?.command === 'string' ? req.body.command.trim() : '';
     const container = typeof req.body?.container === 'string' && req.body.container ? req.body.container : undefined;
     return journaled(
@@ -213,7 +229,7 @@ export function createApp(cfg: Config, cluster: Cluster, journal: Journal) {
         if (cfg.execAllowlist.length > 0 && !cfg.execAllowlist.some((re) => re.test(command))) {
           throw new HttpError(403, 'command not allowed by KUBOPS_EXEC_ALLOWLIST');
         }
-        return cluster.exec(pod, container, command, { timeoutMs: cfg.execTimeoutMs, maxBytes: cfg.maxOutputBytes });
+        return cluster.exec(nsOf(req), pod, container, command, { timeoutMs: cfg.execTimeoutMs, maxBytes: cfg.maxOutputBytes });
       },
       (r) => ({
         outcome: r.exitCode === 0 ? 'ok' : 'error',
@@ -232,6 +248,7 @@ export function createApp(cfg: Config, cluster: Cluster, journal: Journal) {
     res.json(
       journal.query({
         kind: kind && ['read', 'write', 'shell', 'auth'].includes(kind) ? kind : undefined,
+        namespace: typeof req.query.namespace === 'string' && req.query.namespace ? req.query.namespace : undefined,
         user: typeof req.query.user === 'string' ? req.query.user : undefined,
         q: typeof req.query.q === 'string' ? req.query.q : undefined,
         before: req.query.before ? Number(req.query.before) : undefined,

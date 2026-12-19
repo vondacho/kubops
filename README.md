@@ -1,6 +1,6 @@
 # kubops
 
-Small Kubernetes dashboard to easily monitor and manage the pods of a given namespace — designed to be used from a smartphone, with every interaction recorded in a journal.
+Small Kubernetes dashboard to easily monitor and manage the pods of your namespaces — designed to be used from a smartphone, with every interaction recorded in a journal.
 
 | Apps | Pod | Shell | Journal |
 |---|---|---|---|
@@ -12,9 +12,9 @@ of the app with real screens (arrow keys, click or swipe to navigate, <kbd>N</kb
 ## Architecture
 
 ```
- phone browser ──HTTPS──▶ kubops pod (in the namespace)
+ phone browser ──HTTPS──▶ kubops pod (in its home namespace)
                            ├─ Angular SPA (static files)
-                           ├─ /api  Node/Express backend ──▶ Kubernetes API (ServiceAccount, namespace Role)
+                           ├─ /api  Node/Express backend ──▶ Kubernetes API (technical user, one RoleBinding per namespace)
                            └─ journal.jsonl (PVC, append-only, hash-chained) + stdout copy
 ```
 
@@ -24,7 +24,35 @@ credentials, which is what makes the journal trustworthy: **every** call goes th
 - `frontend/` — Angular 22, standalone components, signals, `httpResource`. Mobile-first: bottom tab bar,
   44px touch targets, bottom-sheet confirmations for every change, dark mode, safe-area insets, PWA manifest.
 - `backend/` — Express 5 + `@kubernetes/client-node`. Uses the in-cluster ServiceAccount (or your kubeconfig locally).
-- `deploy/kubops.yaml` — ServiceAccount, namespace-scoped Role, PVC, ConfigMap, Deployment, Service.
+- `deploy/kubops.yaml` — technical user (ServiceAccount), its ClusterRole, PVC, ConfigMap, Deployment, Service.
+- `deploy/namespace-access.yaml` — the RoleBinding that grants one more namespace.
+
+## Namespaces
+
+One kubops instance can operate several namespaces. The namespace pill in the top bar is a picker
+when more than one is enabled; the choice is remembered on the device, every screen follows it, and
+every journal entry records it (the Journal tab shows the current namespace or all of them).
+
+A namespace is usable only when **both** hold:
+
+1. it is listed in `KUBOPS_NAMESPACES` (ConfigMap key `namespaces`); kubops refuses any other one and
+   journals the attempt as `denied`;
+2. the technical user is granted it in Kubernetes, with a RoleBinding to the `kubops` ClusterRole
+   in that namespace. The ClusterRole is never bound cluster-wide, so Kubernetes itself refuses the rest.
+
+To add a namespace:
+
+```sh
+kubectl -n payments apply -f deploy/namespace-access.yaml   # set the subject's namespace to kubops' own first
+kubectl -n kubops edit configmap kubops                     # namespaces: "shop,payments"
+kubectl -n kubops rollout restart deployment/kubops
+```
+
+The technical user is the `kubops` ServiceAccount. To use an existing technical user instead (for example
+one managed by your identity provider), put its kubeconfig in a Secret and enable the commented `KUBECONFIG`
+lines in `deploy/kubops.yaml`; bind that user in each namespace instead of the ServiceAccount. Prefer this
+narrow role to a cluster-admin token: kubops can run shell commands in pods, so whatever its token may do,
+every kubops user may do.
 
 ## The journal
 
@@ -58,13 +86,15 @@ Without either, users are journaled as `anonymous`.
 
 - `KUBOPS_EXEC_ALLOWLIST` — one regular expression per line; when set, any command matching none of them is refused (and journaled as `denied`).
 - `KUBOPS_QUICK_COMMANDS_FILE` — JSON array of `{ "label", "command", "container"? }` shown as one-tap chips.
-- To disable the shell completely, remove the `pods/exec` rule from the Role.
+- To disable the shell completely, remove the `pods/exec` rule from the `kubops` ClusterRole.
 
 ## Configuration
 
 | Variable | Default | |
 |---|---|---|
-| `KUBOPS_NAMESPACE` | the pod's own namespace | namespace to operate |
+| `KUBOPS_NAMESPACES` | – | namespaces offered by the picker, comma-separated; each needs a RoleBinding |
+| `KUBOPS_NAMESPACE` | first of `KUBOPS_NAMESPACES`, else the pod's own namespace | namespace selected by default |
+| `KUBECONFIG` | – | kubeconfig of a technical user to act as, instead of the pod's ServiceAccount |
 | `PORT` | `8080` | |
 | `KUBOPS_JOURNAL_FILE` | `./data/journal.jsonl` | |
 | `KUBOPS_JOURNAL_READS` | `true` | journal read operations |
@@ -75,7 +105,7 @@ Without either, users are journaled as `anonymous`.
 | `KUBOPS_MAX_OUTPUT_BYTES` | `65536` | per stream |
 | `KUBOPS_QUICK_COMMANDS_FILE` | – | |
 | `KUBOPS_STATIC_DIR` | – | serve the built SPA |
-| `KUBOPS_DEMO` | – | `true` = in-memory fake namespace, for UI work |
+| `KUBOPS_DEMO` | – | `true` = in-memory fake namespaces (those of `KUBOPS_NAMESPACES`), for UI work |
 
 ## Deploy
 
@@ -93,7 +123,7 @@ kubectl -n shop port-forward svc/kubops 8080:80   # or expose it with an Ingress
 
 ```sh
 # backend against a fake namespace (or drop KUBOPS_DEMO to use your current kubeconfig)
-cd backend && npm i && KUBOPS_DEMO=true KUBOPS_QUICK_COMMANDS_FILE=examples-quick-commands.json npm run dev
+cd backend && npm i && KUBOPS_DEMO=true KUBOPS_NAMESPACES=shop,catalog,monitoring KUBOPS_QUICK_COMMANDS_FILE=examples-quick-commands.json npm run dev
 # frontend with /api proxied to :8080
 cd frontend && npm i && npm start        # http://localhost:4200
 # tests

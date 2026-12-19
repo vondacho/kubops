@@ -1,6 +1,6 @@
 import { Component, computed, inject, input, linkedSignal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { Api } from '../core/api';
+import { ClusterApi } from '../core/cluster-api';
 import { errorMessage } from '../core/auth';
 import { StatusPill } from '../shared/status';
 import { TimeAgoPipe } from '../shared/time-ago';
@@ -38,7 +38,7 @@ import { TimeAgoPipe } from '../shared/time-ago';
   `,
 })
 export class PodsPage {
-  private readonly api = inject(Api);
+  private readonly api = inject(ClusterApi);
   private readonly router = inject(Router);
   /** Bound from the `q` query parameter. */
   readonly q = input<string>();

@@ -1,10 +1,12 @@
 import { Component, computed, effect, inject, input, linkedSignal, signal } from '@angular/core';
 import { Api } from '../core/api';
+import { ClusterApi } from '../core/cluster-api';
 import { errorMessage } from '../core/auth';
 import { ExecResult, QuickCommand } from '../core/models';
 import { Ui } from '../core/ui';
 
 interface Run {
+  ns: string;
   pod: string;
   container?: string;
   command: string;
@@ -73,7 +75,7 @@ const HISTORY_KEY = 'kubops.history';
     @for (r of runs(); track r.at) {
       <section class="card run">
         <div class="row">
-          <code class="grow ellipsis">{{ r.pod }}{{ r.container ? '/' + r.container : '' }} $ {{ r.command }}</code>
+          <code class="grow ellipsis">{{ r.ns }}/{{ r.pod }}{{ r.container ? '/' + r.container : '' }} $ {{ r.command }}</code>
           @if (r.result; as res) {
             <span class="pill" [class.good]="res.exitCode === 0" [class.bad]="res.exitCode !== 0">
               {{ res.timedOut ? 'timeout' : 'exit ' + (res.exitCode ?? '?') }}
@@ -110,14 +112,19 @@ const HISTORY_KEY = 'kubops.history';
 export class ShellPage {
   private readonly api = inject(Api);
   private readonly ui = inject(Ui);
+  private readonly cluster = inject(ClusterApi);
   protected readonly session = this.api.session;
-  protected readonly pods = this.api.pods();
+  protected readonly pods = this.cluster.pods();
 
   /** Query params ?pod=&container= preselect the target. */
   readonly podParam = input<string>(undefined, { alias: 'pod' });
   readonly containerParam = input<string>(undefined, { alias: 'container' });
 
-  protected readonly pod = linkedSignal(() => this.podParam() ?? '');
+  /** Starts from ?pod=, and is cleared when the namespace changes. */
+  protected readonly pod = linkedSignal<string | null, string>({
+    source: this.cluster.ns,
+    computation: (ns, prev) => (prev && prev.source && ns !== prev.source ? '' : (prev?.value ?? this.podParam() ?? '')),
+  });
   protected readonly containers = computed(() => this.pods.value().find((p) => p.name === this.pod())?.containers ?? []);
   protected readonly container = linkedSignal<string[], string | undefined>({
     source: this.containers,
@@ -145,12 +152,12 @@ export class ShellPage {
   protected async run() {
     if (!this.canRun()) return;
     const command = this.command().trim();
-    const run: Run = { pod: this.pod(), container: this.container(), command, at: new Date() };
+    const run: Run = { ns: this.cluster.ns() ?? '', pod: this.pod(), container: this.container(), command, at: new Date() };
     this.runs.update((r) => [run, ...r].slice(0, 20));
     this.history.update((h) => [command, ...h.filter((x) => x !== command)].slice(0, 15));
     this.running.set(true);
     try {
-      const result = await this.api.exec(run.pod, command, run.container);
+      const result = await this.cluster.exec(run.pod, command, run.container);
       this.patch(run, { result });
     } catch (e) {
       const error = errorMessage(e);
