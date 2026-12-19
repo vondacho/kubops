@@ -2,7 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B1120">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>kubops user journey</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
@@ -97,21 +101,69 @@ section.fill { display: flex; flex-direction: column; }
 .fill .term p { font-size: 30px; line-height: 1.8; }
 .fill .close-foot { margin-top: auto; }
 
-/* ---- viewer ---- */
-html, body { margin: 0; height: 100%; background: #0B1120; overflow: hidden; }
-#stage { position: fixed; inset: 0; }
+/* ================= viewer ================= */
+html, body { margin: 0; height: 100%; background: #0B1120; overflow: hidden; overscroll-behavior: none; }
+body { -webkit-tap-highlight-color: transparent; }
+#stage { position: fixed; inset: 0; touch-action: pan-y; }
 #deck > section { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; transform-origin: 0 0; display: none; }
 #deck > section.on { display: block; }
 #deck > section.fill.on { display: flex; }
 #deck > section > aside { display: none; }
-#bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 10px 16px; font: 14px/1.4 Inter, Arial, sans-serif; color: #B8C4D6; background: rgba(11, 17, 32, .85); }
-#bar button { font: inherit; color: #F4F6FA; background: #1B2540; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+#progress { position: fixed; top: 0; left: 0; height: 3px; background: #2563EB; transition: width .25s; z-index: 5; }
+#bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 10px;
+  padding: 10px max(14px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  font: 15px/1.4 Inter, Arial, sans-serif; color: #B8C4D6; background: rgba(11, 17, 32, .88); transition: opacity .3s; }
+#bar button { font: inherit; color: #F4F6FA; background: #1B2540; border: 0; border-radius: 10px; min-width: 44px; min-height: 44px; padding: 0 14px; cursor: pointer; }
 #bar .grow { flex: 1; }
-#notes { display: none; position: fixed; left: 0; right: 0; bottom: 52px; max-height: 30vh; overflow: auto; padding: 16px 20px; font: 16px/1.5 Inter, Arial, sans-serif; color: #F4F6FA; background: rgba(27, 37, 64, .96); }
+#count { font-variant-numeric: tabular-nums; }
+body.idle #bar { opacity: 0; pointer-events: none; }
+body.idle { cursor: none; }
+#notes { display: none; position: fixed; left: 0; right: 0; z-index: 4; bottom: calc(64px + env(safe-area-inset-bottom)); max-height: 40vh; overflow: auto;
+  padding: 16px 20px; font: 16px/1.5 Inter, Arial, sans-serif; color: #F4F6FA; background: rgba(27, 37, 64, .97); }
 body.show-notes #notes { display: block; }
+#hint { position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 6; padding: 12px 18px; border-radius: 12px;
+  font: 15px/1.4 Inter, Arial, sans-serif; color: #F4F6FA; background: rgba(27, 37, 64, .95); opacity: 0; pointer-events: none; transition: opacity .4s; }
+#hint.on { opacity: 1; }
+
+/* ---- portrait / narrow screens: slides reflow into full-screen scrolling pages ---- */
+body.m #deck > section { width: 100vw; height: calc(100dvh - 64px - env(safe-area-inset-bottom)); transform: none !important;
+  overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; box-sizing: border-box;
+  padding: calc(28px + env(safe-area-inset-top)) 22px 32px; }
+body.m #deck > section.on, body.m #deck > section.fill.on { display: block; }
+body.m h1 { font-size: 38px !important; line-height: 1.1; max-width: none !important; }
+body.m h2 { font-size: 30px; }
+body.m h3 { font-size: 20px; }
+body.m .eyebrow { font-size: 13px; margin-bottom: 10px; }
+body.m .lead { font-size: 18px; margin-top: 14px !important; max-width: none !important; }
+body.m .step, body.m #cover > div, body.m #close > div { display: flex !important; flex-direction: column !important; gap: 24px !important; height: auto !important; }
+body.m .step .text { width: auto !important; flex: none; }
+body.m .notes { margin-top: 22px; gap: 10px; }
+body.m .note { padding: 14px 16px; border-left-width: 4px; }
+body.m .note p, body.m .gcard p { font-size: 16px !important; }
+body.m .phones { gap: 14px !important; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -22px; padding: 4px 22px 8px; align-self: stretch; }
+body.m .phones > * { scroll-snap-align: center; flex: none; }
+body.m .step .phones { justify-content: flex-start; }
+body.m .phone { border-width: 6px; border-radius: 30px; margin: 0 auto; }
+body.m .phone img { width: min(64vw, 290px) !important; height: auto !important; }
+body.m .caption { font-size: 15px; margin-top: 10px; }
+body.m .rowcards { grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 24px; }
+body.m .stepcard { padding: 16px !important; gap: 8px; }
+body.m .stepcard .num { font-size: 40px !important; }
+body.m .stepcard .tab, body.m .stepcard .what { font-size: 15px !important; }
+body.m .recorded { grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 40px !important; }
+body.m .recorded p { font-size: 16px !important; }
+body.m .grid4 { grid-template-columns: 1fr; gap: 10px; margin-top: 22px; }
+body.m .gcard { padding: 18px; }
+body.m .guardfill .gcard h3 { font-size: 20px; }
+body.m .term { margin-top: 20px; padding: 18px; overflow-x: auto; }
+body.m .term p { font-size: 14px !important; line-height: 1.7 !important; }
+body.m .close-foot { margin-top: 24px !important; }
+body.m #toggle-full { display: none; }
+@media (prefers-reduced-motion: reduce) { #deck * { animation: none !important; } }
 </style>
 </head>
 <body>
+<div id="progress"></div>
 <div id="stage"><div id="deck">
 <section id="cover" class="dark" data-transition="fade">
 <div style="display:flex; gap:96px; height:100%; align-items:center;">
@@ -293,53 +345,99 @@ body.show-notes #notes { display: block; }
 </section>
 </div></div>
 <div id="notes" aria-live="polite"></div>
+<div id="hint">Swipe left or right to change slide</div>
 <div id="bar">
 <button id="prev" aria-label="Previous slide">‹</button>
 <button id="next" aria-label="Next slide">›</button>
 <span id="count"></span>
 <span class="grow"></span>
-<button id="toggle-notes">Notes (N)</button>
+<button id="toggle-notes" aria-pressed="false">Notes</button>
+<button id="toggle-full" aria-label="Full screen">⛶</button>
 </div>
 <script>
-// Minimal viewer: arrows / space / click / swipe, #slide-N in the URL, N toggles speaker notes.
+// Viewer: landscape = scaled 16:9 canvas filling the screen, controls fade when idle;
+// portrait/narrow = each slide reflows into a full-screen scrolling page.
+// Arrows/space/PageUp/PageDown, swipe, tap the left/right third (landscape), #slide-N links,
+// N = speaker notes, F = full screen.
 const slides = [...document.querySelectorAll('#deck > section')];
-const bar = document.getElementById('bar');
+const body = document.body, bar = document.getElementById('bar');
 let i = Math.max(0, Math.min(slides.length - 1, (parseInt((location.hash.match(/slide-(\d+)/) || [])[1]) || 1) - 1));
-function fit() {
-  const h = window.innerHeight - bar.offsetHeight;
-  const k = Math.min(window.innerWidth / 1920, h / 1080);
-  const x = (window.innerWidth - 1920 * k) / 2, y = (h - 1080 * k) / 2;
+const mobile = () => body.classList.contains('m');
+
+function layout() {
+  body.classList.toggle('m', innerWidth < 700 || innerHeight > innerWidth * 1.05);
+  if (mobile()) return;
+  const k = Math.min(innerWidth / 1920, innerHeight / 1080);
+  const x = (innerWidth - 1920 * k) / 2, y = (innerHeight - 1080 * k) / 2;
   slides.forEach(s => s.style.transform = `translate(${x}px, ${y}px) scale(${k})`);
 }
 function show(n) {
   i = Math.max(0, Math.min(slides.length - 1, n));
   slides.forEach((s, j) => s.classList.toggle('on', j === i));
+  slides[i].scrollTop = 0;
   document.getElementById('count').textContent = `${i + 1} / ${slides.length}`;
+  document.getElementById('progress').style.width = `${100 * (i + 1) / slides.length}%`;
+  document.getElementById('prev').disabled = i === 0;
+  document.getElementById('next').disabled = i === slides.length - 1;
   const aside = slides[i].querySelector('aside');
   document.getElementById('notes').textContent = aside ? aside.textContent : '';
   history.replaceState(null, '', '#slide-' + (i + 1));
 }
+const toggleNotes = () => {
+  body.classList.toggle('show-notes');
+  document.getElementById('toggle-notes').setAttribute('aria-pressed', body.classList.contains('show-notes'));
+};
+const canFull = !!document.documentElement.requestFullscreen;
+const toggleFull = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+if (!canFull) document.getElementById('toggle-full').style.display = 'none';
+
 document.getElementById('prev').onclick = () => show(i - 1);
 document.getElementById('next').onclick = () => show(i + 1);
-document.getElementById('toggle-notes').onclick = () => document.body.classList.toggle('show-notes');
-document.getElementById('stage').onclick = e => show(e.clientX < window.innerWidth / 3 ? i - 1 : i + 1);
+document.getElementById('toggle-notes').onclick = toggleNotes;
+document.getElementById('toggle-full').onclick = toggleFull;
+
+// tap zones only on the scaled canvas: in reflow mode taps are for reading and scrolling
+document.getElementById('stage').addEventListener('click', e => {
+  if (mobile() || e.target.closest('a, button')) return;
+  if (e.clientX < innerWidth / 3) show(i - 1); else if (e.clientX > innerWidth * 2 / 3) show(i + 1);
+});
 addEventListener('keydown', e => {
-  if (['ArrowRight', 'PageDown', ' '].includes(e.key)) show(i + 1);
-  else if (['ArrowLeft', 'PageUp'].includes(e.key)) show(i - 1);
+  if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); show(i + 1); }
+  else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); show(i - 1); }
   else if (e.key === 'Home') show(0);
   else if (e.key === 'End') show(slides.length - 1);
-  else if (e.key.toLowerCase() === 'n') document.body.classList.toggle('show-notes');
-  else if (e.key.toLowerCase() === 'f') document.documentElement.requestFullscreen?.();
+  else if (e.key.toLowerCase() === 'n') toggleNotes();
+  else if (e.key.toLowerCase() === 'f') toggleFull();
 });
-let tx = null;
-addEventListener('touchstart', e => tx = e.touches[0].clientX, { passive: true });
+
+// horizontal swipe = change slide; vertical moves keep scrolling the page.
+// A swipe that starts inside a scrollable row of screenshots scrolls that row instead.
+let t0 = null;
+addEventListener('touchstart', e => {
+  const row = e.target.closest('.phones');
+  t0 = row && row.scrollWidth > row.clientWidth ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+}, { passive: true });
 addEventListener('touchend', e => {
-  if (tx === null) return;
-  const dx = e.changedTouches[0].clientX - tx; tx = null;
-  if (Math.abs(dx) > 40) show(dx < 0 ? i + 1 : i - 1);
+  if (!t0) return;
+  const dx = e.changedTouches[0].clientX - t0.x, dy = e.changedTouches[0].clientY - t0.y, dt = Date.now() - t0.t;
+  t0 = null;
+  if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy) && dt < 800) show(dx < 0 ? i + 1 : i - 1);
 });
-addEventListener('resize', fit);
-fit(); show(i);
+
+// controls fade after a few idle seconds on the canvas; any movement brings them back
+let idle;
+const wake = () => {
+  body.classList.remove('idle'); clearTimeout(idle);
+  if (!mobile()) idle = setTimeout(() => !body.classList.contains('show-notes') && body.classList.add('idle'), 2500);
+};
+['mousemove', 'touchstart', 'keydown'].forEach(ev => addEventListener(ev, wake, { passive: true }));
+
+addEventListener('resize', () => { layout(); wake(); });
+layout(); show(i); wake();
+if (mobile() && !sessionStorage.getItem('kubops-hint')) {
+  const h = document.getElementById('hint'); h.classList.add('on');
+  setTimeout(() => h.classList.remove('on'), 2200); sessionStorage.setItem('kubops-hint', '1');
+}
 </script>
 </body>
 </html>
