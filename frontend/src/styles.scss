@@ -207,3 +207,19 @@ select, input:not([type='checkbox']) { padding: 0 12px; width: 100%; }
 @media (min-width: 900px) {
   main { padding-top: 24px; }
 }
+
+/* Desktop browsers: use 90% of the width. Requiring a mouse/trackpad leaves phones, even in landscape, and tablets as is.
+   From 800px, 90% is at least the 720px of the mobile layout. */
+@media (min-width: 800px) and (hover: hover) and (pointer: fine) {
+  main { width: 90%; max-width: none; padding-left: 0; padding-right: 0; }
+  .topbar, .tabbar { padding-left: 5%; padding-right: 5%; }
+
+  /* Apps: as many cards side by side as fit, instead of very wide ones */
+  app-workloads {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); column-gap: 12px;
+    > :not(.card) { grid-column: 1 / -1; }
+    > .card { min-width: 0; }
+  }
+
+  .login { max-width: 720px; margin-left: auto; margin-right: auto; }
+}
