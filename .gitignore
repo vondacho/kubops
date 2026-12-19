@@ -1,5 +1,5 @@
 # Angular specific
-/dist/
+dist/
 /out-tsc/
 /tmp/
 /coverage/
@@ -8,7 +8,7 @@
 .angular/
 
 # Node modules and dependency files
-/node_modules/
+node_modules/
 
 # Environment files
 /.env
@@ -24,3 +24,6 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# kubops journal (local dev)
+backend/data/

@@ -1,2 +1,97 @@
 # kubops
-Small Kubernetes Dashboard to easily monitor and manage the pods of a given namespace.
+
+Small Kubernetes dashboard to easily monitor and manage the pods of a given namespace — designed to be used from a smartphone, with every interaction recorded in a journal.
+
+| Apps | Pod | Shell | Journal |
+|---|---|---|---|
+| scale (stepper) and rolling restart of Deployments / StatefulSets | status, logs (per container, previous), delete | run a command in a pod, quick-command chips, history | who did what, when, with what result |
+
+## Architecture
+
+```
+ phone browser ──HTTPS──▶ kubops pod (in the namespace)
+                           ├─ Angular SPA (static files)
+                           ├─ /api  Node/Express backend ──▶ Kubernetes API (ServiceAccount, namespace Role)
+                           └─ journal.jsonl (PVC, append-only, hash-chained) + stdout copy
+```
+
+The browser never talks to the Kubernetes API directly. The backend is the only thing holding cluster
+credentials, which is what makes the journal trustworthy: **every** call goes through one place.
+
+- `frontend/` — Angular 22, standalone components, signals, `httpResource`. Mobile-first: bottom tab bar,
+  44px touch targets, bottom-sheet confirmations for every change, dark mode, safe-area insets, PWA manifest.
+- `backend/` — Express 5 + `@kubernetes/client-node`. Uses the in-cluster ServiceAccount (or your kubeconfig locally).
+- `deploy/kubops.yaml` — ServiceAccount, namespace-scoped Role, PVC, ConfigMap, Deployment, Service.
+
+## The journal
+
+Each API call to kubops produces one JSON line in `KUBOPS_JOURNAL_FILE`:
+
+```json
+{"id":"…","seq":42,"ts":"2026-12-19T06:21:43.120Z","requestId":"…","user":"alice","clientIp":"10.0.0.7",
+ "kind":"shell","action":"pod.exec","target":"pod/payments-mshqt","params":{"command":"df -h"},
+ "api":"POST /api/pods/payments-mshqt/exec","outcome":"ok","status":200,"durationMs":184,
+ "exitCode":0,"stdout":"…","stderr":"","truncated":false,"prevHash":"…","hash":"…"}
+```
+
+- `kind`: `read` (lists, logs), `write` (scale, restart, delete), `shell` (exec, including the command, exit code and output), `auth` (rejected logins).
+- Failures are journaled too (`outcome: error | denied`), including Kubernetes RBAC refusals and allow-list refusals.
+- Entries are **hash-chained** (`hash = sha256(prevHash + entry)`); `GET /api/journal/verify` (shown as a badge in the Journal tab) detects any edited or deleted line.
+- Each entry is also written to stdout (without command output), so your log stack (Loki, ELK…) keeps a copy outside the pod.
+- Set `KUBOPS_JOURNAL_READS=false` to keep only changes, shell commands and auth events.
+
+## Authentication
+
+Pick one:
+
+- **Tokens** — `KUBOPS_TOKENS=alice:<token>,bob:<token>` (from a Secret). The UI asks for the token once and keeps it on the device.
+- **Auth proxy** — leave `KUBOPS_TOKENS` empty and put oauth2-proxy / your ingress' SSO in front. kubops reads the identity from `KUBOPS_USER_HEADER` (default `x-forwarded-user`). Make sure the service is only reachable through the proxy, since the header is trusted.
+
+Without either, users are journaled as `anonymous`.
+
+## Shell commands
+
+`POST /api/pods/:pod/exec` runs `sh -c "<command>"` in the container (non-interactive, `KUBOPS_EXEC_TIMEOUT_MS`, output capped at `KUBOPS_MAX_OUTPUT_BYTES`).
+
+- `KUBOPS_EXEC_ALLOWLIST` — one regular expression per line; when set, any command matching none of them is refused (and journaled as `denied`).
+- `KUBOPS_QUICK_COMMANDS_FILE` — JSON array of `{ "label", "command", "container"? }` shown as one-tap chips.
+- To disable the shell completely, remove the `pods/exec` rule from the Role.
+
+## Configuration
+
+| Variable | Default | |
+|---|---|---|
+| `KUBOPS_NAMESPACE` | the pod's own namespace | namespace to operate |
+| `PORT` | `8080` | |
+| `KUBOPS_JOURNAL_FILE` | `./data/journal.jsonl` | |
+| `KUBOPS_JOURNAL_READS` | `true` | journal read operations |
+| `KUBOPS_TOKENS` | – | `user:token,…` |
+| `KUBOPS_USER_HEADER` | `x-forwarded-user` | identity header from an auth proxy |
+| `KUBOPS_EXEC_ALLOWLIST` | – | regexes, one per line |
+| `KUBOPS_EXEC_TIMEOUT_MS` | `30000` | |
+| `KUBOPS_MAX_OUTPUT_BYTES` | `65536` | per stream |
+| `KUBOPS_QUICK_COMMANDS_FILE` | – | |
+| `KUBOPS_STATIC_DIR` | – | serve the built SPA |
+| `KUBOPS_DEMO` | – | `true` = in-memory fake namespace, for UI work |
+
+## Deploy
+
+CI publishes `ghcr.io/vondacho/kubops:latest` and `ghcr.io/vondacho/kubops:sha-<commit>` on every push to `main`
+(pull requests only build the image). Pin the `sha-` tag in `deploy/kubops.yaml` for reproducible rollouts.
+
+```sh
+kubectl -n shop create secret generic kubops-tokens --from-literal=tokens='alice:change-me'
+kubectl -n shop apply -f deploy/kubops.yaml
+kubectl -n shop port-forward svc/kubops 8080:80   # or expose it with an Ingress (HTTPS!)
+```
+
+## Develop
+
+```sh
+# backend against a fake namespace (or drop KUBOPS_DEMO to use your current kubeconfig)
+cd backend && npm i && KUBOPS_DEMO=true KUBOPS_QUICK_COMMANDS_FILE=examples-quick-commands.json npm run dev
+# frontend with /api proxied to :8080
+cd frontend && npm i && npm start        # http://localhost:4200
+# tests
+(cd backend && npm test) && (cd frontend && npx ng test --watch=false)
+```

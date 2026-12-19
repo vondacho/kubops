@@ -1,0 +1,57 @@
+import { Component, computed, inject, input, linkedSignal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { Api } from '../core/api';
+import { errorMessage } from '../core/auth';
+import { StatusPill } from '../shared/status';
+import { TimeAgoPipe } from '../shared/time-ago';
+
+@Component({
+  selector: 'app-pods',
+  imports: [RouterLink, StatusPill, TimeAgoPipe],
+  template: `
+    <header class="page-head">
+      <h1>Pods</h1>
+      <button class="icon" (click)="list.reload()" [disabled]="list.isLoading()" aria-label="Refresh">↻</button>
+    </header>
+    <input type="search" class="search" placeholder="Filter pods…" [value]="filter()" (input)="setFilter($any($event.target).value)" />
+
+    @if (list.error(); as err) {
+      <p class="banner bad">{{ message(err) }}</p>
+    }
+    <ul class="list">
+      @for (p of filtered(); track p.name) {
+        <li>
+          <a [routerLink]="['/pods', p.name]">
+            <div class="grow">
+              <strong class="ellipsis">{{ p.name }}</strong>
+              <small class="muted">{{ p.ready }} ready · {{ p.restarts }} restarts · {{ p.createdAt | timeAgo }}</small>
+            </div>
+            <app-status [value]="p.status" />
+          </a>
+        </li>
+      } @empty {
+        @if (!list.isLoading()) {
+          <li class="empty">No pods.</li>
+        }
+      }
+    </ul>
+  `,
+})
+export class PodsPage {
+  private readonly api = inject(Api);
+  private readonly router = inject(Router);
+  /** Bound from the `q` query parameter. */
+  readonly q = input<string>();
+  protected readonly filter = linkedSignal(() => this.q() ?? '');
+  protected readonly list = this.api.pods();
+  protected readonly message = errorMessage;
+  protected readonly filtered = computed(() => {
+    const f = this.filter().toLowerCase();
+    return this.list.value().filter((p) => !f || p.name.toLowerCase().includes(f) || p.status.toLowerCase().includes(f));
+  });
+
+  protected setFilter(v: string) {
+    this.filter.set(v);
+    this.router.navigate([], { queryParams: { q: v || null }, replaceUrl: true });
+  }
+}

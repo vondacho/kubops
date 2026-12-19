@@ -1,0 +1,27 @@
+import { createApp } from './app.js';
+import { KubernetesCluster } from './cluster.js';
+import { DemoCluster } from './demo-cluster.js';
+import { loadConfig } from './config.js';
+import { Journal } from './journal.js';
+
+const cfg = loadConfig();
+const journal = new Journal(cfg.journalFile);
+const cluster = process.env.KUBOPS_DEMO === 'true' ? new DemoCluster() : new KubernetesCluster(cfg.namespace);
+const app = createApp(cfg, cluster, journal);
+
+const server = app.listen(cfg.port, () => {
+  console.log(
+    JSON.stringify({
+      msg: 'kubops listening',
+      port: cfg.port,
+      namespace: cfg.namespace,
+      journal: cfg.journalFile,
+      auth: cfg.tokens.size > 0 ? 'token' : `header:${cfg.userHeader}`,
+      execAllowlist: cfg.execAllowlist.length,
+    }),
+  );
+});
+
+for (const sig of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(sig, () => server.close(() => process.exit(0)));
+}

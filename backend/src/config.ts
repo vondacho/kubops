@@ -1,0 +1,66 @@
+import { readFileSync, existsSync } from 'node:fs';
+
+export interface QuickCommand {
+  label: string;
+  command: string;
+  container?: string;
+}
+
+export interface Config {
+  port: number;
+  namespace: string;
+  journalFile: string;
+  journalReads: boolean;
+  staticDir?: string;
+  /** user -> token. Empty map = no token auth (rely on upstream auth proxy). */
+  tokens: Map<string, string>;
+  /** Header set by an upstream auth proxy (oauth2-proxy, ingress auth...). */
+  userHeader: string;
+  execAllowlist: RegExp[];
+  execTimeoutMs: number;
+  maxOutputBytes: number;
+  quickCommands: QuickCommand[];
+}
+
+function parseTokens(raw: string | undefined): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const pair of (raw ?? '').split(',').map((s) => s.trim()).filter(Boolean)) {
+    const idx = pair.indexOf(':');
+    if (idx <= 0) throw new Error(`KUBOPS_TOKENS entry must be "user:token", got "${pair}"`);
+    map.set(pair.slice(0, idx), pair.slice(idx + 1));
+  }
+  return map;
+}
+
+function parseQuickCommands(file: string | undefined): QuickCommand[] {
+  if (!file || !existsSync(file)) return [];
+  const data = JSON.parse(readFileSync(file, 'utf8'));
+  if (!Array.isArray(data)) throw new Error(`${file} must contain a JSON array`);
+  return data as QuickCommand[];
+}
+
+function readNamespaceFromServiceAccount(): string | undefined {
+  const f = '/var/run/secrets/kubernetes.io/serviceaccount/namespace';
+  return existsSync(f) ? readFileSync(f, 'utf8').trim() : undefined;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const namespace = env.KUBOPS_NAMESPACE || readNamespaceFromServiceAccount() || 'default';
+  return {
+    port: Number(env.PORT ?? 8080),
+    namespace,
+    journalFile: env.KUBOPS_JOURNAL_FILE ?? './data/journal.jsonl',
+    journalReads: (env.KUBOPS_JOURNAL_READS ?? 'true') !== 'false',
+    staticDir: env.KUBOPS_STATIC_DIR,
+    tokens: parseTokens(env.KUBOPS_TOKENS),
+    userHeader: (env.KUBOPS_USER_HEADER ?? 'x-forwarded-user').toLowerCase(),
+    execAllowlist: (env.KUBOPS_EXEC_ALLOWLIST ?? '')
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((s) => new RegExp(s)),
+    execTimeoutMs: Number(env.KUBOPS_EXEC_TIMEOUT_MS ?? 30_000),
+    maxOutputBytes: Number(env.KUBOPS_MAX_OUTPUT_BYTES ?? 64 * 1024),
+    quickCommands: parseQuickCommands(env.KUBOPS_QUICK_COMMANDS_FILE),
+  };
+}

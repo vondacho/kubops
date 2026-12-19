@@ -1,0 +1,6 @@
+[
+  { "label": "Hostname", "command": "hostname" },
+  { "label": "Env", "command": "env | sort" },
+  { "label": "Disk", "command": "df -h" },
+  { "label": "Uptime", "command": "uptime" }
+]
