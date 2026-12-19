@@ -6,7 +6,7 @@ Small Kubernetes dashboard to easily monitor and manage the pods of a given name
 |---|---|---|---|
 | scale (stepper) and rolling restart of Deployments / StatefulSets | status, logs (per container, previous), delete | run a command in a pod, quick-command chips, history | who did what, when, with what result |
 
-**User journey:** [vondacho.github.io/kubops](https://vondacho.github.io/kubops/) (source: [`docs/user-journey/`](docs/user-journey/index.html)), an 11-slide walkthrough
+**User journey:** [vondacho.github.io/kubops](https://vondacho.github.io/kubops/) (source: the [`gh-pages`](https://github.com/vondacho/kubops/tree/gh-pages) branch), an 11-slide walkthrough
 of the app with real screens (arrow keys, click or swipe to navigate, <kbd>N</kbd> for speaker notes).
 
 ## Architecture
