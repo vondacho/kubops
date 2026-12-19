@@ -1,0 +1,134 @@
+# kubops: deploy into the namespace it operates on.
+#   kubectl -n <namespace> apply -f deploy/kubops.yaml
+# The ServiceAccount can only act on its own namespace (Role, not ClusterRole).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubops
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubops
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, delete]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [get, create] # remove this rule to disable the Shell entirely
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [list]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets]
+    verbs: [get, list, patch]
+  - apiGroups: [apps]
+    resources: [deployments/scale, statefulsets/scale]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kubops
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kubops
+subjects:
+  - kind: ServiceAccount
+    name: kubops
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kubops-journal
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kubops
+data:
+  quick-commands.json: |
+    [
+      { "label": "Hostname", "command": "hostname" },
+      { "label": "Env", "command": "env | sort" },
+      { "label": "Disk", "command": "df -h" },
+      { "label": "Processes", "command": "ps aux" }
+    ]
+  # One regular expression per line. Empty = any command allowed.
+  exec-allowlist: |
+    ^hostname$
+    ^env( \| sort)?$
+    ^df -h$
+    ^ps aux$
+    ^(cat|ls|tail) [-\w./ ]+$
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kubops
+  labels: { app: kubops }
+spec:
+  replicas: 1 # the journal file lives on a ReadWriteOnce volume
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: kubops }
+  template:
+    metadata:
+      labels: { app: kubops }
+    spec:
+      serviceAccountName: kubops
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: kubops
+          image: ghcr.io/vondacho/kubops:latest
+          ports: [{ containerPort: 8080, name: http }]
+          env:
+            # Option A: users authenticate with a token (comma-separated user:token).
+            - name: KUBOPS_TOKENS
+              valueFrom: { secretKeyRef: { name: kubops-tokens, key: tokens, optional: true } }
+            # Option B: leave KUBOPS_TOKENS empty and put an auth proxy (oauth2-proxy...) in front;
+            # it must set this header with the user's identity.
+            - { name: KUBOPS_USER_HEADER, value: x-forwarded-user }
+            - { name: KUBOPS_QUICK_COMMANDS_FILE, value: /config/quick-commands.json }
+            - name: KUBOPS_EXEC_ALLOWLIST
+              valueFrom: { configMapKeyRef: { name: kubops, key: exec-allowlist } }
+          volumeMounts:
+            - { name: journal, mountPath: /data }
+            - { name: config, mountPath: /config, readOnly: true }
+          readinessProbe:
+            httpGet: { path: /api/healthz, port: http }
+          livenessProbe:
+            httpGet: { path: /api/healthz, port: http }
+          resources:
+            requests: { cpu: 20m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+      volumes:
+        - name: journal
+          persistentVolumeClaim: { claimName: kubops-journal }
+        - name: config
+          configMap: { name: kubops }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kubops
+spec:
+  selector: { app: kubops }
+  ports: [{ port: 80, targetPort: http, name: http }]
