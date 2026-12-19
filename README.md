@@ -76,8 +76,10 @@ Without either, users are journaled as `anonymous`.
 
 ## Deploy
 
+CI publishes `ghcr.io/vondacho/kubops:latest` and `ghcr.io/vondacho/kubops:sha-<commit>` on every push to `main`
+(pull requests only build the image). Pin the `sha-` tag in `deploy/kubops.yaml` for reproducible rollouts.
+
 ```sh
-docker build -t ghcr.io/vondacho/kubops:latest . && docker push ghcr.io/vondacho/kubops:latest
 kubectl -n shop create secret generic kubops-tokens --from-literal=tokens='alice:change-me'
 kubectl -n shop apply -f deploy/kubops.yaml
 kubectl -n shop port-forward svc/kubops 8080:80   # or expose it with an Ingress (HTTPS!)
