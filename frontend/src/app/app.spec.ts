@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { App } from './app';
 import { Ui } from './core/ui';
 import { ClusterApi } from './core/cluster-api';
@@ -11,7 +11,7 @@ describe('App', () => {
     localStorage.clear();
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter([{ path: 'login', children: [] }, { path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
     }).compileComponents();
   });
 
@@ -62,5 +62,24 @@ describe('App', () => {
     const done = cluster.deletePod('web-1');
     http.expectOne({ method: 'DELETE', url: '/api/ns/payments/pods/web-1' }).flush({ ok: true });
     await done;
+  });
+
+  it('hides the namespace on the sign-in screen', async () => {
+    const fixture = TestBed.createComponent(App);
+    TestBed.tick();
+    TestBed.inject(HttpTestingController)
+      .expectOne('/api/session')
+      .flush({ user: 'alice', namespace: 'shop', namespaces: ['shop', 'payments'], quickCommands: [], execRestricted: false });
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.ns select')).not.toBeNull();
+
+    await TestBed.inject(Router).navigateByUrl('/login');
+    TestBed.tick();
+    expect(el.querySelector('.ns')).toBeNull();
+
+    await TestBed.inject(Router).navigateByUrl('/apps');
+    TestBed.tick();
+    expect(el.querySelector('.ns select')).not.toBeNull();
   });
 });

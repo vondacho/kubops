@@ -1,5 +1,7 @@
 import { Component, inject } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { filter, map } from 'rxjs';
 import { Api } from './core/api';
 import { AuthStore } from './core/auth';
 import { NamespaceStore } from './core/namespace';
@@ -13,7 +15,9 @@ import { Ui } from './core/ui';
     <header class="topbar">
       <span class="brand">kubops</span>
       @if (api.session.value(); as s) {
-        @if (ns.options().length > 1) {
+        @if (onLogin()) {
+          <!-- no namespace on the sign-in screen -->
+        } @else if (ns.options().length > 1) {
           <label class="ns picker">
             <span class="sr-only">Namespace</span>
             <select [value]="ns.current()" (change)="ns.select($any($event.target).value)" aria-label="Namespace">
@@ -70,6 +74,15 @@ export class App {
   protected readonly auth = inject(AuthStore);
   protected readonly ns = inject(NamespaceStore);
   protected readonly ui = inject(Ui);
+  private readonly router = inject(Router);
+  /** True on the sign-in screen, where picking a namespace makes no sense. */
+  protected readonly onLogin = toSignal(
+    this.router.events.pipe(
+      filter((e) => e instanceof NavigationEnd),
+      map((e) => isLogin(e.urlAfterRedirects)),
+    ),
+    { initialValue: isLogin(this.router.url) },
+  );
   protected readonly tabs = [
     { path: '/apps', label: 'Apps', icon: '▦' },
     { path: '/pods', label: 'Pods', icon: '◉' },
@@ -86,4 +99,8 @@ export class App {
     this.auth.set(null);
     location.assign('/login');
   }
+}
+
+function isLogin(url: string): boolean {
+  return url.split(/[?#]/)[0] === '/login';
 }
