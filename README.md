@@ -77,7 +77,8 @@ Without either, users are journaled as `anonymous`.
 ## Deploy
 
 CI publishes `ghcr.io/vondacho/kubops:latest` and `ghcr.io/vondacho/kubops:sha-<commit>` on every push to `main`
-(pull requests only build the image). Pin the `sha-` tag in `deploy/kubops.yaml` for reproducible rollouts.
+(pull requests only build the image). CI then commits `deploy/kubops.yaml` on `main` with that `sha-` tag
+(`Deploy image sha-… [skip ci]`), so the manifest on `main` always points at the latest published build.
 
 ```sh
 kubectl -n shop create secret generic kubops-tokens --from-literal=tokens='alice:change-me'
