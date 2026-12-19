@@ -6,6 +6,9 @@ Small Kubernetes dashboard to easily monitor and manage the pods of a given name
 |---|---|---|---|
 | scale (stepper) and rolling restart of Deployments / StatefulSets | status, logs (per container, previous), delete | run a command in a pod, quick-command chips, history | who did what, when, with what result |
 
+**User journey:** open [`docs/user-journey/index.html`](docs/user-journey/index.html) in a browser for an 11-slide walkthrough
+of the app with real screens (arrow keys, click or swipe to navigate, <kbd>N</kbd> for speaker notes).
+
 ## Architecture
 
 ```
