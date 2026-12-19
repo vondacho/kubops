@@ -1,6 +1,9 @@
 export interface Session {
   user: string;
+  /** Default namespace. */
   namespace: string;
+  /** Namespaces the user can pick from. */
+  namespaces: string[];
   quickCommands: QuickCommand[];
   execRestricted: boolean;
 }
@@ -66,6 +69,7 @@ export interface JournalEntry {
   user: string;
   clientIp?: string;
   kind: JournalKind;
+  namespace?: string;
   action: string;
   target?: string;
   params?: Record<string, unknown>;

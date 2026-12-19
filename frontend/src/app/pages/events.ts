@@ -1,5 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { Api } from '../core/api';
+import { ClusterApi } from '../core/cluster-api';
 import { errorMessage } from '../core/auth';
 import { StatusPill } from '../shared/status';
 import { TimeAgoPipe } from '../shared/time-ago';
@@ -36,7 +36,7 @@ import { TimeAgoPipe } from '../shared/time-ago';
   `,
 })
 export class EventsPage {
-  private readonly api = inject(Api);
+  private readonly api = inject(ClusterApi);
   protected readonly list = this.api.events();
   protected readonly warningsOnly = signal(false);
   protected readonly message = errorMessage;

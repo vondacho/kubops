@@ -1,20 +1,63 @@
 import type { Cluster, EventSummary, ExecResult, PodSummary, WorkloadRef, WorkloadSummary } from './cluster.js';
 
-/** In-memory namespace for UI development and demos (KUBOPS_DEMO=true). Not for production. */
+const w = (kind: WorkloadSummary['kind'], name: string, replicas: number, ready: number, image: string): WorkloadSummary => ({
+  kind, name, replicas, ready, updated: replicas, available: ready, images: [image], selector: { app: name },
+});
+
+/** Contents of the demo namespaces: the first one has problems to fix, the others are healthy. */
+const SEEDS: WorkloadSummary[][] = [
+  [
+    w('Deployment', 'api-gateway', 2, 2, 'ghcr.io/acme/gateway:1.8.2'),
+    w('Deployment', 'orders', 3, 2, 'ghcr.io/acme/orders:2.4.0'),
+    w('Deployment', 'payments', 1, 0, 'ghcr.io/acme/payments:0.9.1'),
+    w('StatefulSet', 'postgres', 1, 1, 'postgres:17'),
+  ],
+  [
+    w('Deployment', 'catalog', 2, 2, 'ghcr.io/acme/catalog:3.1.0'),
+    w('Deployment', 'search', 2, 2, 'ghcr.io/acme/search:1.12.4'),
+    w('StatefulSet', 'redis', 1, 1, 'redis:8'),
+  ],
+  [
+    w('Deployment', 'grafana', 1, 1, 'grafana/grafana:12.3.0'),
+    w('Deployment', 'prometheus', 1, 1, 'prom/prometheus:v3.8.0'),
+  ],
+];
+
+/** In-memory namespaces for UI development and demos (KUBOPS_DEMO=true). Not for production. */
 export class DemoCluster implements Cluster {
-  readonly namespace = 'demo';
-  private workloads: WorkloadSummary[] = [
-    { kind: 'Deployment', name: 'api-gateway', replicas: 2, ready: 2, updated: 2, available: 2, images: ['ghcr.io/acme/gateway:1.8.2'], selector: { app: 'api-gateway' } },
-    { kind: 'Deployment', name: 'orders', replicas: 3, ready: 2, updated: 3, available: 2, images: ['ghcr.io/acme/orders:2.4.0'], selector: { app: 'orders' } },
-    { kind: 'Deployment', name: 'payments', replicas: 1, ready: 0, updated: 1, available: 0, images: ['ghcr.io/acme/payments:0.9.1'], selector: { app: 'payments' } },
-    { kind: 'StatefulSet', name: 'postgres', replicas: 1, ready: 1, updated: 1, available: 1, images: ['postgres:17'], selector: { app: 'postgres' } },
-  ];
+  private readonly spaces = new Map<string, DemoNamespace>();
+
+  constructor(namespaces: string[]) {
+    namespaces.forEach((ns, i) => this.spaces.set(ns, new DemoNamespace(structuredClone(SEEDS[i % SEEDS.length]))));
+  }
+
+  private ns(ns: string) {
+    const space = this.spaces.get(ns);
+    if (!space) throw Object.assign(new Error(`namespaces "${ns}" not found`), { code: 404 });
+    return space;
+  }
+
+  listPods(ns: string) { return this.ns(ns).listPods(); }
+  listWorkloads(ns: string) { return this.ns(ns).listWorkloads(); }
+  listEvents(ns: string) { return this.ns(ns).listEvents(); }
+  podLogs(ns: string, pod: string) { return this.ns(ns).podLogs(pod); }
+  deletePod(ns: string, pod: string) { return this.ns(ns).deletePod(pod); }
+  scale(ns: string, ref: WorkloadRef, replicas: number) { return this.ns(ns).scale(ref, replicas); }
+  restart(ns: string, ref: WorkloadRef) { return this.ns(ns).restart(ref); }
+  exec(ns: string, pod: string, container: string | undefined, command: string) { return this.ns(ns).exec(pod, container, command); }
+}
+
+class DemoNamespace {
   private pods: PodSummary[] = [];
   private events: EventSummary[] = [];
 
-  constructor() {
+  constructor(private workloads: WorkloadSummary[]) {
     for (const w of this.workloads) this.spawn(w);
     const now = Date.now();
+    if (!this.workloads.some((x) => x.name === 'payments')) {
+      this.events = [{ type: 'Normal', reason: 'Scheduled', message: 'Successfully assigned pods to node-b', object: `Pod/${this.pods[0]?.name}`, count: 1, lastSeen: new Date(now - 3_600_000).toISOString() }];
+      return;
+    }
     this.events = [
       { type: 'Warning', reason: 'BackOff', message: 'Back-off restarting failed container payments', object: `Pod/${this.pods.find((p) => p.owner?.includes('payments'))?.name}`, count: 12, lastSeen: new Date(now - 30_000).toISOString() },
       { type: 'Warning', reason: 'Unhealthy', message: 'Readiness probe failed: HTTP probe failed with statuscode: 503', object: `Pod/${this.pods.find((p) => p.owner?.includes('orders'))?.name}`, count: 4, lastSeen: new Date(now - 90_000).toISOString() },

@@ -1,8 +1,9 @@
 import { DatePipe, JsonPipe } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { Api } from '../core/api';
 import { errorMessage } from '../core/auth';
 import { JournalEntry } from '../core/models';
+import { NamespaceStore } from '../core/namespace';
 import { StatusPill } from '../shared/status';
 
 const FILTERS = [
@@ -32,6 +33,10 @@ const FILTERS = [
         <button [class.on]="kind() === f.kind" (click)="kind.set(f.kind); reload()">{{ f.label }}</button>
       }
     </div>
+    <div class="chips">
+      <button [class.on]="!allNs()" (click)="allNs.set(false); reload()">{{ ns.current() ?? '…' }}</button>
+      <button [class.on]="allNs()" (click)="allNs.set(true); reload()">All namespaces</button>
+    </div>
     <input type="search" class="search" placeholder="Search action, target, user…" [value]="q()" (change)="q.set($any($event.target).value); reload()" />
 
     @if (error()) { <p class="banner bad">{{ error() }}</p> }
@@ -46,7 +51,7 @@ const FILTERS = [
                 <small class="muted">{{ e.ts | date: 'MMM d, HH:mm:ss' }}</small>
               </div>
               <small class="muted ellipsis">
-                {{ e.user }}@if (e.target) { → {{ e.target }} }@if (e.kind === 'shell' && e.params?.['command']) { · {{ e.params?.['command'] }} }
+                @if (allNs() && e.namespace) { <b>{{ e.namespace }}</b> · }{{ e.user }}@if (e.target) { → {{ e.target }} }@if (e.kind === 'shell' && e.params?.['command']) { · {{ e.params?.['command'] }} }
               </small>
             </div>
             <app-status [value]="e.outcome" />
@@ -55,6 +60,7 @@ const FILTERS = [
             <dl class="facts">
               <dt>#</dt><dd>{{ e.seq }}</dd>
               <dt>Kind</dt><dd>{{ e.kind }}</dd>
+              @if (e.namespace) { <dt>Namespace</dt><dd>{{ e.namespace }}</dd> }
               @if (e.api) { <dt>API</dt><dd class="ellipsis">{{ e.api }}</dd> }
               <dt>Status</dt><dd>{{ e.status }} · {{ e.durationMs }} ms</dd>
               @if (e.clientIp) { <dt>Client</dt><dd>{{ e.clientIp }}</dd> }
@@ -79,6 +85,8 @@ const FILTERS = [
 })
 export class JournalPage {
   private readonly api = inject(Api);
+  protected readonly ns = inject(NamespaceStore);
+  protected readonly allNs = signal(false);
   protected readonly filters = FILTERS;
   protected readonly kind = signal('write');
   protected readonly q = signal('');
@@ -91,7 +99,11 @@ export class JournalPage {
   private readonly pageSize = 50;
 
   constructor() {
-    this.reload();
+    // (re)load when the namespace is known or changes
+    effect(() => {
+      this.ns.current();
+      untracked(() => this.reload());
+    });
   }
 
   protected reload() {
@@ -108,7 +120,8 @@ export class JournalPage {
     this.loading.set(true);
     this.error.set('');
     try {
-      const page = await this.api.journal({ kind: this.kind(), q: this.q(), before, limit: this.pageSize });
+      const namespace = this.allNs() ? undefined : (this.ns.current() ?? undefined);
+      const page = await this.api.journal({ kind: this.kind(), namespace, q: this.q(), before, limit: this.pageSize });
       this.entries.update((e) => [...e, ...page]);
       this.more.set(page.length === this.pageSize);
     } catch (e) {

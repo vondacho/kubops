@@ -1,6 +1,6 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, effect, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { Api } from '../core/api';
+import { ClusterApi } from '../core/cluster-api';
 import { errorMessage } from '../core/auth';
 import { Workload } from '../core/models';
 import { Ui } from '../core/ui';
@@ -57,12 +57,20 @@ import { TimeAgoPipe } from '../shared/time-ago';
   `,
 })
 export class WorkloadsPage {
-  private readonly api = inject(Api);
+  private readonly api = inject(ClusterApi);
   private readonly ui = inject(Ui);
   protected readonly list = this.api.workloads();
   protected readonly busy = signal<string | null>(null);
   private readonly pending = signal<Record<string, number>>({});
   protected readonly message = errorMessage;
+
+  constructor() {
+    // stepper values belong to the namespace they were set in
+    effect(() => {
+      this.api.ns();
+      this.pending.set({});
+    });
+  }
 
   protected target(w: Workload) {
     return this.pending()[w.name] ?? w.replicas;
@@ -76,7 +84,7 @@ export class WorkloadsPage {
     const n = this.target(w);
     const ok = await this.ui.confirm({
       title: `Scale ${w.name}?`,
-      message: `${w.kind} ${w.name}: ${w.replicas} → ${n} replicas.`,
+      message: `${w.kind} ${w.name} in ${this.api.ns()}: ${w.replicas} → ${n} replicas.`,
       confirmLabel: 'Scale',
       danger: n === 0,
     });
@@ -88,7 +96,7 @@ export class WorkloadsPage {
   protected async restart(w: Workload) {
     const ok = await this.ui.confirm({
       title: `Restart ${w.name}?`,
-      message: `Performs a rolling restart of all pods of ${w.kind} ${w.name}.`,
+      message: `Performs a rolling restart of all pods of ${w.kind} ${w.name} in ${this.api.ns()}.`,
       confirmLabel: 'Restart',
     });
     if (ok) await this.run(w, () => this.api.restart(w.kind, w.name), `${w.name} restarting`);

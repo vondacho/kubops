@@ -4,9 +4,11 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { App } from './app';
 import { Ui } from './core/ui';
+import { ClusterApi } from './core/cluster-api';
 
 describe('App', () => {
   beforeEach(async () => {
+    localStorage.clear();
     await TestBed.configureTestingModule({
       imports: [App],
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
@@ -18,7 +20,7 @@ describe('App', () => {
     TestBed.tick();
     TestBed.inject(HttpTestingController)
       .expectOne('/api/session')
-      .flush({ user: 'alice', namespace: 'shop', quickCommands: [], execRestricted: false });
+      .flush({ user: 'alice', namespace: 'shop', namespaces: ['shop'], quickCommands: [], execRestricted: false });
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('.ns')?.textContent).toContain('shop');
@@ -36,5 +38,29 @@ describe('App', () => {
     expect(await answer).toBe(true);
     TestBed.tick();
     expect((fixture.nativeElement as HTMLElement).querySelector('.sheet')).toBeNull();
+  });
+
+  it('offers a namespace picker and sends cluster calls to the picked namespace', async () => {
+    const fixture = TestBed.createComponent(App);
+    const http = TestBed.inject(HttpTestingController);
+    const cluster = TestBed.inject(ClusterApi);
+    TestBed.tick();
+    http
+      .expectOne('/api/session')
+      .flush({ user: 'alice', namespace: 'shop', namespaces: ['shop', 'payments'], quickCommands: [], execRestricted: false });
+    await fixture.whenStable();
+    const select = (fixture.nativeElement as HTMLElement).querySelector<HTMLSelectElement>('.ns select')!;
+    expect([...select.options].map((o) => o.value)).toEqual(['shop', 'payments']);
+    expect(cluster.ns()).toBe('shop');
+
+    select.value = 'payments';
+    select.dispatchEvent(new Event('change'));
+    TestBed.tick();
+    expect(cluster.ns()).toBe('payments');
+    expect(localStorage.getItem('kubops.namespace')).toBe('payments');
+
+    const done = cluster.deletePod('web-1');
+    http.expectOne({ method: 'DELETE', url: '/api/ns/payments/pods/web-1' }).flush({ ok: true });
+    await done;
   });
 });

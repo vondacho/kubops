@@ -6,7 +6,7 @@ import { Journal } from './journal.js';
 
 const cfg = loadConfig();
 const journal = new Journal(cfg.journalFile);
-const cluster = process.env.KUBOPS_DEMO === 'true' ? new DemoCluster() : new KubernetesCluster(cfg.namespace);
+const cluster = process.env.KUBOPS_DEMO === 'true' ? new DemoCluster(cfg.namespaces) : new KubernetesCluster();
 const app = createApp(cfg, cluster, journal);
 
 const server = app.listen(cfg.port, () => {
@@ -15,6 +15,7 @@ const server = app.listen(cfg.port, () => {
       msg: 'kubops listening',
       port: cfg.port,
       namespace: cfg.namespace,
+      namespaces: cfg.namespaces,
       journal: cfg.journalFile,
       auth: cfg.tokens.size > 0 ? 'token' : `header:${cfg.userHeader}`,
       execAllowlist: cfg.execAllowlist.length,

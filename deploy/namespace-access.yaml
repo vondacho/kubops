@@ -1,0 +1,21 @@
+# Lets kubops operate one more namespace: apply it IN that namespace.
+#   kubectl -n <namespace> apply -f deploy/namespace-access.yaml
+# Then add <namespace> to `namespaces` in the kubops ConfigMap and restart kubops:
+#   kubectl -n <home-namespace> rollout restart deployment/kubops
+# To take a namespace away, delete this RoleBinding there (and remove it from the list).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kubops
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubops # defined in deploy/kubops.yaml
+subjects:
+  - kind: ServiceAccount
+    name: kubops
+    namespace: kubops # <-- the namespace kubops itself runs in
+  # Using your own technical user (KUBECONFIG option in deploy/kubops.yaml)? Bind it instead:
+  # - kind: User
+  #   name: ops-bot
+  #   apiGroup: rbac.authorization.k8s.io

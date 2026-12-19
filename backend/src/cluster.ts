@@ -50,17 +50,25 @@ export interface WorkloadRef {
   name: string;
 }
 
-/** Everything the UI can do to the namespace. Kept as an interface so tests can fake it. */
+/**
+ * Everything the UI can do in a namespace. Kept as an interface so tests can fake it.
+ * The caller (app.ts) decides which namespaces are allowed; Kubernetes RBAC enforces it again.
+ */
 export interface Cluster {
-  readonly namespace: string;
-  listPods(): Promise<PodSummary[]>;
-  listWorkloads(): Promise<WorkloadSummary[]>;
-  listEvents(): Promise<EventSummary[]>;
-  podLogs(pod: string, opts: { container?: string; tailLines?: number; previous?: boolean }): Promise<string>;
-  deletePod(pod: string): Promise<void>;
-  scale(ref: WorkloadRef, replicas: number): Promise<void>;
-  restart(ref: WorkloadRef): Promise<void>;
-  exec(pod: string, container: string | undefined, command: string, opts: { timeoutMs: number; maxBytes: number }): Promise<ExecResult>;
+  listPods(ns: string): Promise<PodSummary[]>;
+  listWorkloads(ns: string): Promise<WorkloadSummary[]>;
+  listEvents(ns: string): Promise<EventSummary[]>;
+  podLogs(ns: string, pod: string, opts: { container?: string; tailLines?: number; previous?: boolean }): Promise<string>;
+  deletePod(ns: string, pod: string): Promise<void>;
+  scale(ns: string, ref: WorkloadRef, replicas: number): Promise<void>;
+  restart(ns: string, ref: WorkloadRef): Promise<void>;
+  exec(
+    ns: string,
+    pod: string,
+    container: string | undefined,
+    command: string,
+    opts: { timeoutMs: number; maxBytes: number },
+  ): Promise<ExecResult>;
 }
 
 function iso(d: Date | string | undefined): string | undefined {
@@ -105,10 +113,7 @@ export class KubernetesCluster implements Cluster {
   private readonly apps: k8s.AppsV1Api;
   private readonly execApi: k8s.Exec;
 
-  constructor(
-    readonly namespace: string,
-    kc: k8s.KubeConfig = KubernetesCluster.defaultConfig(),
-  ) {
+  constructor(kc: k8s.KubeConfig = KubernetesCluster.defaultConfig()) {
     this.core = kc.makeApiClient(k8s.CoreV1Api);
     this.apps = kc.makeApiClient(k8s.AppsV1Api);
     this.execApi = new k8s.Exec(kc);
@@ -116,12 +121,14 @@ export class KubernetesCluster implements Cluster {
 
   static defaultConfig(): k8s.KubeConfig {
     const kc = new k8s.KubeConfig();
-    kc.loadFromDefault(); // in-cluster service account, or KUBECONFIG / ~/.kube/config for local dev
+    // KUBECONFIG (e.g. a technical user's kubeconfig mounted from a Secret), else ~/.kube/config,
+    // else the pod's in-cluster service account
+    kc.loadFromDefault();
     return kc;
   }
 
-  async listPods(): Promise<PodSummary[]> {
-    const res = await this.core.listNamespacedPod({ namespace: this.namespace });
+  async listPods(ns: string): Promise<PodSummary[]> {
+    const res = await this.core.listNamespacedPod({ namespace: ns });
     return res.items
       .map((p) => {
         const statuses = p.status?.containerStatuses ?? [];
@@ -142,10 +149,10 @@ export class KubernetesCluster implements Cluster {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async listWorkloads(): Promise<WorkloadSummary[]> {
+  async listWorkloads(ns: string): Promise<WorkloadSummary[]> {
     const [deps, sts] = await Promise.all([
-      this.apps.listNamespacedDeployment({ namespace: this.namespace }),
-      this.apps.listNamespacedStatefulSet({ namespace: this.namespace }),
+      this.apps.listNamespacedDeployment({ namespace: ns }),
+      this.apps.listNamespacedStatefulSet({ namespace: ns }),
     ]);
     const map = (kind: WorkloadSummary['kind'], w: k8s.V1Deployment | k8s.V1StatefulSet): WorkloadSummary => ({
       kind,
@@ -163,8 +170,8 @@ export class KubernetesCluster implements Cluster {
     );
   }
 
-  async listEvents(): Promise<EventSummary[]> {
-    const res = await this.core.listNamespacedEvent({ namespace: this.namespace });
+  async listEvents(ns: string): Promise<EventSummary[]> {
+    const res = await this.core.listNamespacedEvent({ namespace: ns });
     const ts = (e: k8s.CoreV1Event) => e.lastTimestamp ?? e.eventTime ?? e.metadata?.creationTimestamp;
     return res.items
       .map((e) => ({
@@ -179,10 +186,10 @@ export class KubernetesCluster implements Cluster {
       .slice(0, 200);
   }
 
-  async podLogs(pod: string, opts: { container?: string; tailLines?: number; previous?: boolean }): Promise<string> {
+  async podLogs(ns: string, pod: string, opts: { container?: string; tailLines?: number; previous?: boolean }): Promise<string> {
     return this.core.readNamespacedPodLog({
       name: pod,
-      namespace: this.namespace,
+      namespace: ns,
       container: opts.container,
       tailLines: opts.tailLines ?? 200,
       previous: opts.previous,
@@ -190,41 +197,42 @@ export class KubernetesCluster implements Cluster {
     });
   }
 
-  async deletePod(pod: string): Promise<void> {
-    await this.core.deleteNamespacedPod({ name: pod, namespace: this.namespace });
+  async deletePod(ns: string, pod: string): Promise<void> {
+    await this.core.deleteNamespacedPod({ name: pod, namespace: ns });
   }
 
-  async scale(ref: WorkloadRef, replicas: number): Promise<void> {
+  async scale(ns: string, ref: WorkloadRef, replicas: number): Promise<void> {
     const body = { spec: { replicas } };
     const opts = k8s.setHeaderOptions('Content-Type', k8s.PatchStrategy.MergePatch);
     if (ref.kind === 'Deployment') {
-      await this.apps.patchNamespacedDeploymentScale({ name: ref.name, namespace: this.namespace, body }, opts);
+      await this.apps.patchNamespacedDeploymentScale({ name: ref.name, namespace: ns, body }, opts);
     } else {
-      await this.apps.patchNamespacedStatefulSetScale({ name: ref.name, namespace: this.namespace, body }, opts);
+      await this.apps.patchNamespacedStatefulSetScale({ name: ref.name, namespace: ns, body }, opts);
     }
   }
 
   /** Same as `kubectl rollout restart`. */
-  async restart(ref: WorkloadRef): Promise<void> {
+  async restart(ns: string, ref: WorkloadRef): Promise<void> {
     const body = {
       spec: { template: { metadata: { annotations: { 'kubectl.kubernetes.io/restartedAt': new Date().toISOString() } } } },
     };
     const opts = k8s.setHeaderOptions('Content-Type', k8s.PatchStrategy.StrategicMergePatch);
     if (ref.kind === 'Deployment') {
-      await this.apps.patchNamespacedDeployment({ name: ref.name, namespace: this.namespace, body }, opts);
+      await this.apps.patchNamespacedDeployment({ name: ref.name, namespace: ns, body }, opts);
     } else {
-      await this.apps.patchNamespacedStatefulSet({ name: ref.name, namespace: this.namespace, body }, opts);
+      await this.apps.patchNamespacedStatefulSet({ name: ref.name, namespace: ns, body }, opts);
     }
   }
 
   async exec(
+    ns: string,
     pod: string,
     container: string | undefined,
     command: string,
     opts: { timeoutMs: number; maxBytes: number },
   ): Promise<ExecResult> {
     if (!container) {
-      const p = await this.core.readNamespacedPod({ name: pod, namespace: this.namespace });
+      const p = await this.core.readNamespacedPod({ name: pod, namespace: ns });
       container = p.spec?.containers[0]?.name;
       if (!container) throw new Error(`pod ${pod} has no container`);
     }
@@ -240,7 +248,7 @@ export class KubernetesCluster implements Cluster {
         resolve({ exitCode, stdout: out.text(), stderr: err.text(), truncated: out.truncated || err.truncated, timedOut });
       };
       this.execApi
-        .exec(this.namespace, pod, container!, ['sh', '-c', command], out, err, null, false, (status) => {
+        .exec(ns, pod, container!, ['sh', '-c', command], out, err, null, false, (status) => {
           if (status.status === 'Success') return finish(0);
           const code = status.details?.causes?.find((c) => c.reason === 'ExitCode')?.message;
           if (code !== undefined) return finish(Number(code));

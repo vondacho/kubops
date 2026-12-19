@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { Api } from '../core/api';
+import { ClusterApi } from '../core/cluster-api';
 import { errorMessage } from '../core/auth';
 import { Ui } from '../core/ui';
 import { StatusPill } from '../shared/status';
@@ -65,7 +65,7 @@ import { TimeAgoPipe } from '../shared/time-ago';
   `,
 })
 export class PodDetailPage {
-  private readonly api = inject(Api);
+  private readonly api = inject(ClusterApi);
   private readonly ui = inject(Ui);
   private readonly router = inject(Router);
   readonly name = input.required<string>();
@@ -82,6 +82,11 @@ export class PodDetailPage {
   protected readonly busy = signal(false);
 
   constructor() {
+    const startNs = this.api.ns();
+    effect(() => {
+      const ns = this.api.ns();
+      if (startNs && ns && ns !== startNs) this.router.navigate(['/pods']);
+    });
     effect(() => {
       const cs = this.containers();
       if (cs.length && !cs.includes(this.container() ?? '')) this.container.set(cs[0]);
@@ -112,7 +117,7 @@ export class PodDetailPage {
   protected async remove() {
     const ok = await this.ui.confirm({
       title: 'Delete pod?',
-      message: `${this.name()} will be terminated. If it is managed by a controller, a replacement will be created.`,
+      message: `${this.name()} in ${this.api.ns()} will be terminated. If it is managed by a controller, a replacement will be created.`,
       confirmLabel: 'Delete',
       danger: true,
     });

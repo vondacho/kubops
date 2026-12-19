@@ -10,6 +10,8 @@ export interface JournalInput {
   user: string;
   clientIp?: string;
   kind: JournalKind;
+  /** Namespace the action targeted (absent for auth events). */
+  namespace?: string;
   /** e.g. "pods.list", "deployment.scale", "pod.exec" */
   action: string;
   /** e.g. "pod/web-7f9c" */
@@ -39,6 +41,7 @@ export interface JournalEntry extends JournalInput {
 
 export interface JournalQuery {
   kind?: JournalKind;
+  namespace?: string;
   user?: string;
   q?: string;
   before?: number;
@@ -103,6 +106,7 @@ export class Journal {
       const e = this.entries[i];
       if (q.before !== undefined && e.seq >= q.before) continue;
       if (q.kind && e.kind !== q.kind) continue;
+      if (q.namespace && e.namespace !== q.namespace) continue;
       if (q.user && e.user !== q.user) continue;
       if (needle && !`${e.action} ${e.target ?? ''} ${e.user} ${JSON.stringify(e.params ?? {})}`.toLowerCase().includes(needle)) continue;
       out.push(e);

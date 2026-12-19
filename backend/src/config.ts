@@ -8,7 +8,10 @@ export interface QuickCommand {
 
 export interface Config {
   port: number;
+  /** Namespace selected by default. */
   namespace: string;
+  /** Namespaces users can pick from (always contains `namespace`). */
+  namespaces: string[];
   journalFile: string;
   journalReads: boolean;
   staticDir?: string;
@@ -45,10 +48,16 @@ function readNamespaceFromServiceAccount(): string | undefined {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const namespace = env.KUBOPS_NAMESPACE || readNamespaceFromServiceAccount() || 'default';
+  const listed = (env.KUBOPS_NAMESPACES ?? '').split(/[\s,]+/).filter(Boolean);
+  const namespace = env.KUBOPS_NAMESPACE || listed[0] || readNamespaceFromServiceAccount() || 'default';
+  const namespaces = [...new Set([namespace, ...listed])];
+  for (const ns of namespaces) {
+    if (!/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/.test(ns)) throw new Error(`invalid namespace name "${ns}"`);
+  }
   return {
     port: Number(env.PORT ?? 8080),
     namespace,
+    namespaces,
     journalFile: env.KUBOPS_JOURNAL_FILE ?? './data/journal.jsonl',
     journalReads: (env.KUBOPS_JOURNAL_READS ?? 'true') !== 'false',
     staticDir: env.KUBOPS_STATIC_DIR,
