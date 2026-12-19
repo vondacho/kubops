@@ -169,12 +169,12 @@ body.m #toggle-full { display: none; }
 <div style="display:flex; gap:96px; height:100%; align-items:center;">
 <div class="text" style="flex:1;">
 <p class="eyebrow">kubops · user journey</p>
-<h1>Operate your namespace from your phone</h1>
+<h1>Operate your namespaces from your phone</h1>
 <p class="lead" style="margin-top:40px; max-width:900px;">Six taps from “something is wrong” to “fixed, and on the record”, in a small web app built for the smartphone.</p>
 </div>
-<div class="phone phone-solo"><img src="img/01-apps.png" alt="kubops Apps screen on a phone: api-gateway 2 of 2 ready, orders 2 of 3 ready, payments 0 of 1 ready, postgres 1 of 1 ready" style="width:370px; height:801px;"></div>
+<div class="phone phone-solo"><img src="img/01-apps.png" alt="kubops Apps screen on a phone, namespace shop: api-gateway 2 of 2 ready, orders 2 of 3 ready, payments 0 of 1 ready, postgres 1 of 1 ready" style="width:370px; height:801px;"></div>
 </div>
-<aside>kubops is a small dashboard for one Kubernetes namespace. It runs inside the namespace, and everything you do through it is journaled. This deck follows one on-call moment from start to finish, using real screens from the app.</aside>
+<aside>kubops is a small dashboard for the Kubernetes namespaces you enable. It runs inside the cluster, and everything you do through it is journaled. This deck follows one on-call moment from start to finish, using real screens from the app.</aside>
 </section>
 <section id="glance" class="fill">
 <p class="eyebrow">The journey at a glance</p>
@@ -199,10 +199,10 @@ body.m #toggle-full { display: none; }
 <div class="notes">
 <div class="note"><p><b>Every Deployment and StatefulSet</b>, with ready versus desired replicas and the image it runs.</p></div>
 <div class="note"><p><b>A ready bar per app</b>: orders at 2 of 3 and payments at 0 of 1 stand out at once.</p></div>
-<div class="note"><p><b>The top bar</b> always shows the namespace and who is signed in.</p></div>
+<div class="note"><p><b>The top bar</b> shows who is signed in and the namespace, a picker when several are enabled.</p></div>
 </div>
 </div>
-<div class="phones"><div class="phone"><img src="img/01-apps.png" alt="Apps screen: api-gateway 2/2 ready, orders 2/3 ready, payments 0/1 ready, postgres 1/1 ready, each with a replica stepper and Restart and Pods buttons" style="width:370px; height:801px;"></div></div>
+<div class="phones"><div class="phone"><img src="img/01-apps.png" alt="Apps screen in namespace shop: api-gateway 2/2 ready, orders 2/3 ready, payments 0/1 ready, postgres 1/1 ready, each with a replica stepper and Restart and Pods buttons" style="width:370px; height:801px;"></div></div>
 </div>
 <aside>The Apps tab is the landing page. Health is shown in words as well as colour, so it reads in sunlight and for colour-blind users. The refresh button reloads on demand rather than polling.</aside>
 </section>
@@ -220,10 +220,10 @@ body.m #toggle-full { display: none; }
 </div>
 <div class="phones" style="gap:32px;">
 <div class="phone"><img src="img/02-events.png" alt="Events screen filtered to warnings: BackOff on the payments pod, repeated 12 times, and Unhealthy readiness probe on an orders pod" style="width:340px; height:736px;"></div>
-<div class="phone"><img src="img/03-pods.png" alt="Pods screen: seven pods, all Running except payments-53d4j in CrashLoopBackOff with 12 restarts" style="width:340px; height:736px;"></div>
+<div class="phone"><img src="img/03-pods.png" alt="Pods screen: seven pods, all Running except payments-0sxm2 in CrashLoopBackOff with 12 restarts" style="width:340px; height:736px;"></div>
 </div>
 </div>
-<aside>The warning points at payments. On the Pods tab, payments-53d4j is the one red line: CrashLoopBackOff, 12 restarts. Tapping it opens the pod.</aside>
+<aside>The warning points at payments. On the Pods tab, payments-0sxm2 is the one red line: CrashLoopBackOff, 12 restarts. Tapping it opens the pod.</aside>
 </section>
 <section id="inspect">
 <div class="step">
@@ -237,7 +237,7 @@ body.m #toggle-full { display: none; }
 <div class="note"><p><b>Next moves</b> are one tap away: <b>Run command</b>, or <b>Delete pod</b> so its controller replaces it.</p></div>
 </div>
 </div>
-<div class="phones"><div class="phone"><img src="img/04-pod.png" alt="Pod screen for payments-53d4j: CrashLoopBackOff, 0/1 ready, 12 restarts, owner Deployment/payments, Run command and Delete pod buttons, and a log panel with timestamped lines" style="width:370px; height:801px;"></div></div>
+<div class="phones"><div class="phone"><img src="img/04-pod.png" alt="Pod screen for payments-0sxm2: CrashLoopBackOff, 0/1 ready, 12 restarts, owner Deployment/payments, Run command and Delete pod buttons, and a log panel with timestamped lines" style="width:370px; height:801px;"></div></div>
 </div>
 <aside>The Previous toggle matters for a crash loop: the current container has barely started, so the useful lines are in the run that crashed. Reading logs is journaled as a read, like every list.</aside>
 </section>
@@ -249,12 +249,12 @@ body.m #toggle-full { display: none; }
 <p class="lead">Scaling and restarting are one tap each, and never happen by accident.</p>
 <div class="notes">
 <div class="note"><p><b>Nothing changes</b> until you confirm on the bottom sheet.</p></div>
-<div class="note"><p><b>The sheet says</b> exactly what will happen, and that it will be journaled.</p></div>
+<div class="note"><p><b>The sheet says</b> exactly what will happen, in which namespace, and that it will be journaled.</p></div>
 </div>
 </div>
 <div class="phones" style="gap:28px;">
 <div><div class="phone"><img src="img/06-stepper.png" alt="Apps screen with the orders stepper raised from 3 to 4 and a Scale button in place of Restart" style="width:304px; height:658px;"></div><p class="caption">1. Set replicas with − and +</p></div>
-<div><div class="phone"><img src="img/07-confirm.png" alt="Bottom sheet asking Scale orders? Deployment orders: 3 to 4 replicas. This action will be recorded in the journal. Cancel and Scale buttons" style="width:304px; height:658px;"></div><p class="caption">2. Confirm on the sheet</p></div>
+<div><div class="phone"><img src="img/07-confirm.png" alt="Bottom sheet asking Scale orders? Deployment orders in shop: 3 to 4 replicas. This action will be recorded in the journal. Cancel and Scale buttons" style="width:304px; height:658px;"></div><p class="caption">2. Confirm on the sheet</p></div>
 <div><div class="phone"><img src="img/08-toast.png" alt="Apps screen after scaling: orders 4/4 ready and a toast saying orders scaled to 4" style="width:304px; height:658px;"></div><p class="caption">3. See it applied</p></div>
 </div>
 </div>
@@ -272,7 +272,7 @@ body.m #toggle-full { display: none; }
 <div class="note"><p><b>An allow-list</b> can limit which commands are accepted. Refusals are journaled too.</p></div>
 </div>
 </div>
-<div class="phones"><div class="phone"><img src="img/05-shell.png" alt="Shell screen on payments-53d4j with Hostname, Env, Disk and Uptime quick commands, and two results: df -h and env, each with exit 0 and its output" style="width:370px; height:801px;"></div></div>
+<div class="phones"><div class="phone"><img src="img/05-shell.png" alt="Shell screen on payments-0sxm2 with Hostname, Env, Disk and Uptime quick commands, and two results: df -h and env, each with exit 0 and its output" style="width:370px; height:801px;"></div></div>
 </div>
 <aside>The Run command button on the pod screen opens this tab with the pod already selected. Commands run non-interactively with sh -c, with a timeout and capped output, which suits a phone and keeps each journal entry complete. Quick commands come from a ConfigMap, so the team decides which checks are one tap away.</aside>
 </section>
@@ -290,10 +290,30 @@ body.m #toggle-full { display: none; }
 </div>
 <div class="phones" style="gap:32px;">
 <div class="phone"><img src="img/09-journal.png" alt="Journal screen filtered to Changes, with a 13 intact badge: workload.restart by alice on Deployment/payments and workload.scale by alice on Deployment/orders, both ok" style="width:340px; height:736px;"></div>
-<div class="phone"><img src="img/10-journal-entry.png" alt="Journal entry for pod.exec by alice on payments-53d4j: kind shell, API POST, status 200, client, request id, exit 0, hash, the command df -h and its output" style="width:340px; height:736px;"></div>
+<div class="phone"><img src="img/10-journal-entry.png" alt="Journal entry for pod.exec by alice on payments-0sxm2: kind shell, API POST, status 200, client, request id, exit 0, hash, the command df -h and its output" style="width:340px; height:736px;"></div>
 </div>
 </div>
 <aside>Left: the two changes from step 4, a restart of payments and the scale of orders, each with who and when. Right: the df -h from step 5, with its full output. The same entries are written to a file on a persistent volume and to the pod’s log, so they also reach the cluster’s log system.</aside>
+</section>
+<section id="switch">
+<div class="step" style="gap:56px;">
+<div class="text" style="flex:none; width:560px;">
+<p class="eyebrow">Across namespaces · Top bar</p>
+<h2>Switch namespace</h2>
+<p class="lead">One picker, one technical user, only the namespaces you enable.</p>
+<div class="notes">
+<div class="note"><p><b>Pick a namespace</b> in the top bar: every tab follows it, and the phone remembers it.</p></div>
+<div class="note"><p><b>Confirmations name it</b>, so a change never lands in the wrong place.</p></div>
+<div class="note"><p><b>The journal</b> shows this namespace or all of them, each entry tagged.</p></div>
+</div>
+</div>
+<div class="phones" style="gap:28px;">
+<div><div class="phone"><img src="img/12-catalog.png" alt="Apps screen after picking catalog in the top bar: catalog, search and redis, all ready" style="width:304px; height:658px;"></div><p class="caption">1. Pick catalog</p></div>
+<div><div class="phone"><img src="img/13-confirm-ns.png" alt="Bottom sheet asking Scale search? Deployment search in catalog: 2 to 3 replicas. This action will be recorded in the journal" style="width:304px; height:658px;"></div><p class="caption">2. Act, namespace named</p></div>
+<div><div class="phone"><img src="img/14-journal-all.png" alt="Journal filtered to changes in all namespaces: workload.scale in catalog on Deployment/search, then the restart of payments and the scale of orders in shop, all by alice" style="width:304px; height:658px;"></div><p class="caption">3. Trace it everywhere</p></div>
+</div>
+</div>
+<aside>The same on-call person also looks after catalog. The picker in the top bar lists the namespaces enabled in the kubops ConfigMap; kubops reaches each of them through one technical user, its service account, granted by a RoleBinding per namespace and never cluster-wide. A request for any other namespace is refused and journaled. In the journal, All namespaces shows the scale of search in catalog next to the steps taken in shop.</aside>
 </section>
 <section id="statement" class="accent fill" data-transition="fade">
 <p class="eyebrow" style="color:#E3ECFD;">The thread through the journey</p>
@@ -314,7 +334,7 @@ body.m #toggle-full { display: none; }
 <div class="grid4">
 <div class="gcard"><h3>Your name on every entry</h3><p>Sign in once with a personal token, or come through your company’s single sign-on proxy.</p></div>
 <div class="gcard"><h3>Confirm before change</h3><p>Scale, restart and delete always ask first, and say what they will do.</p></div>
-<div class="gcard"><h3>One namespace only</h3><p>kubops’ Kubernetes role reaches its own namespace and nothing else.</p></div>
+<div class="gcard"><h3>Only enabled namespaces</h3><p>kubops’ role is granted namespace by namespace, never cluster-wide. Others are refused.</p></div>
 <div class="gcard"><h3>A shell on a leash</h3><p>An allow-list limits commands; removing one permission turns the shell off.</p></div>
 </div>
 </div>
@@ -324,24 +344,24 @@ body.m #toggle-full { display: none; }
 </section>
 <section id="close" class="dark fill">
 <p class="eyebrow">Try the journey yourself</p>
-<h2>Walk it in demo mode, then point it at your namespace</h2>
+<h2>Walk it in demo mode, then point it at your namespaces</h2>
 <div style="display:flex; gap:48px;">
 <div class="term" style="flex:1;">
-<p class="c"># a fake namespace, on your laptop</p>
-<p>cd backend &amp;&amp; npm i</p>
-<p>KUBOPS_DEMO=true npm run dev</p>
+<p class="c"># fake namespaces, on your laptop</p>
+<p>cd backend &amp;&amp; npm i &amp;&amp; KUBOPS_DEMO=true \</p>
+<p>&nbsp;&nbsp;KUBOPS_NAMESPACES=shop,catalog npm run dev</p>
 <p>cd frontend &amp;&amp; npm i &amp;&amp; npm start</p>
 </div>
 <div class="term" style="flex:1;">
-<p class="c"># the real thing, inside the namespace</p>
+<p class="c"># the real thing, one grant per namespace</p>
 <p>kubectl -n shop apply \</p>
 <p>&nbsp;&nbsp;-f deploy/kubops.yaml</p>
-<p>kubectl -n shop port-forward \</p>
-<p>&nbsp;&nbsp;svc/kubops 8080:80</p>
+<p>kubectl -n catalog apply \</p>
+<p>&nbsp;&nbsp;-f deploy/namespace-access.yaml</p>
 </div>
 </div>
 <p class="lead close-foot">Open it on your phone, sign in, and every step you take lands in the journal.</p>
-<aside>Demo mode serves a fake namespace so you can try every screen without a cluster. For a real namespace, the manifest creates the service account, its namespace-only role, the journal volume and the app. Replace shop with your namespace, and expose it with an HTTPS ingress for phone access.</aside>
+<aside>Demo mode serves fake namespaces so you can try every screen, picker included, without a cluster. For real namespaces, the manifest creates the service account, its role, the journal volume and the app in its home namespace; list the others in the kubops ConfigMap and apply namespace-access.yaml in each. Reach it with kubectl port-forward, and expose it with an HTTPS ingress for phone access.</aside>
 </section>
 </div></div>
 <div id="notes" aria-live="polite"></div>
