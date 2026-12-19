@@ -6,6 +6,9 @@ Small Kubernetes dashboard to easily monitor and manage the pods of a given name
 |---|---|---|---|
 | scale (stepper) and rolling restart of Deployments / StatefulSets | status, logs (per container, previous), delete | run a command in a pod, quick-command chips, history | who did what, when, with what result |
 
+**User journey:** [vondacho.github.io/kubops](https://vondacho.github.io/kubops/) (source: [`docs/user-journey/`](docs/user-journey/index.html)), an 11-slide walkthrough
+of the app with real screens (arrow keys, click or swipe to navigate, <kbd>N</kbd> for speaker notes).
+
 ## Architecture
 
 ```
@@ -77,7 +80,8 @@ Without either, users are journaled as `anonymous`.
 ## Deploy
 
 CI publishes `ghcr.io/vondacho/kubops:latest` and `ghcr.io/vondacho/kubops:sha-<commit>` on every push to `main`
-(pull requests only build the image). Pin the `sha-` tag in `deploy/kubops.yaml` for reproducible rollouts.
+(pull requests only build the image). CI then commits `deploy/kubops.yaml` on `main` with that `sha-` tag
+(`Deploy image sha-… [skip ci]`), so the manifest on `main` always points at the latest published build.
 
 ```sh
 kubectl -n shop create secret generic kubops-tokens --from-literal=tokens='alice:change-me'
