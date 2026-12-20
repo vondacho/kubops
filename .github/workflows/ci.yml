@@ -94,22 +94,27 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Update image tag
+        with:
+          fetch-depth: 0 # the ancestor check below needs history
+      - name: Update image tag, commit and push
         env:
           TAG: ${{ needs.image.outputs.tag }}
         run: |
-          sed -i -E "s#(image: ghcr.io/${GITHUB_REPOSITORY}):[^ ]+#\1:${TAG}#" deploy/kubops.yaml
-          grep -n "image: ghcr.io/${GITHUB_REPOSITORY}:${TAG}" deploy/kubops.yaml
-      - name: Commit and push
-        env:
-          TAG: ${{ needs.image.outputs.tag }}
-        run: |
-          if git diff --quiet; then echo "already at ${TAG}"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "Deploy image ${TAG} [skip ci]"
+          # Edit the latest main on each attempt rather than rebasing: two bumps change the same line,
+          # so a rebase would conflict.
           for i in 1 2 3; do
-            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            git fetch origin main
+            git reset --hard origin/main
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" HEAD; then
+              echo "${GITHUB_SHA} is no longer on main (force-push?): leaving the tag alone"; exit 0
+            fi
+            sed -i -E "s#(image: ghcr.io/${GITHUB_REPOSITORY}):[^ ]+#\1:${TAG}#" deploy/kubops.yaml
+            grep -n "image: ghcr.io/${GITHUB_REPOSITORY}:${TAG}" deploy/kubops.yaml
+            if git diff --quiet; then echo "already at ${TAG}"; exit 0; fi
+            git commit -am "Deploy image ${TAG} [skip ci]"
+            git push origin HEAD:main && exit 0
             sleep 5
           done
           exit 1
