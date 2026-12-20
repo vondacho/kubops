@@ -205,12 +205,13 @@ body.m #toggle-full { display: none; }
 <div class="notes">
 <div class="note"><p><b>Every Deployment and StatefulSet</b>, with ready versus desired replicas and the image it runs.</p></div>
 <div class="note"><p><b>A ready bar per app</b>: orders at 2 of 3 and payments at 0 of 1 stand out at once.</p></div>
+<div class="note"><p><b>CPU and memory</b> of each app against its limit: orders already uses 89 % of its memory.</p></div>
 <div class="note"><p><b>The top bar</b> shows who is signed in and the namespace, a picker when several are enabled.</p></div>
 </div>
 </div>
-<div class="phones"><div class="phone"><img src="img/01-apps.png" alt="Apps screen in namespace shop: api-gateway 2/2 ready, orders 2/3 ready, payments 0/1 ready, postgres 1/1 ready, each with a replica stepper and Restart and Pods buttons" style="width:370px; height:801px;"></div></div>
+<div class="phones"><div class="phone"><img src="img/01-apps.png" alt="Apps screen in namespace shop: api-gateway 2/2 ready using 154m CPU of 1 core and 189 MiB of 512 MiB; orders 2/3 ready using 560m of 3 cores and 1.3 GiB of 1.5 GiB, 89 % in amber; payments 0/1 ready. Each card has a replica stepper and Restart and Pods buttons" style="width:370px; height:801px;"></div></div>
 </div>
-<aside>The Apps tab is the landing page. Health is shown in words as well as colour, so it reads in sunlight and for colour-blind users. The refresh button reloads on demand rather than polling.</aside>
+<aside>The Apps tab is the landing page. Health is shown in words as well as colour, so it reads in sunlight and for colour-blind users; the usage meters turn amber from 80 % and red above 95 %, with the percentage written next to them. The refresh button reloads on demand rather than polling.</aside>
 </section>
 <section id="spot">
 <div class="step" style="gap:72px;">
@@ -320,6 +321,25 @@ body.m #toggle-full { display: none; }
 </div>
 </div>
 <aside>The same on-call person also looks after catalog. The picker in the top bar lists the namespaces enabled in the kubops ConfigMap; kubops reaches each of them through one technical user, its service account, granted by a RoleBinding per namespace and never cluster-wide. A request for any other namespace is refused and journaled. In the journal, All namespaces shows the scale of search in catalog next to the steps taken in shop.</aside>
+</section>
+<section id="usage">
+<div class="step" style="gap:72px;">
+<div class="text">
+<p class="eyebrow">Per app · Apps › app</p>
+<h2>See what each app uses</h2>
+<p class="lead">CPU and memory per application, live and over the last hour, six hours or day.</p>
+<div class="notes">
+<div class="note"><p><b>Live usage</b> against the limit, or the request when there is none, summed over the app’s pods.</p></div>
+<div class="note"><p><b>History charts</b> with the limit as a dashed line: tap the line to read a value and its time.</p></div>
+<div class="note"><p><b>Its pods</b> below, each with its own usage, one tap from logs and the shell.</p></div>
+</div>
+</div>
+<div class="phones" style="gap:32px;">
+<div class="phone"><img src="img/16-app-usage.png" alt="App screen for orders: Deployment with 3 pods, CPU 593m of 3 cores limit at 20 %, memory 1.3 GiB of 1.5 GiB limit at 89 %, requests and limits, and a one-hour CPU chart with a value read at 529m, 05:55 AM; the 3-core limit is noted above the chart" style="width:340px; height:736px;"></div>
+<div class="phone"><img src="img/17-app-history.png" alt="Same screen over 24 hours: CPU rising and falling through the day, memory flat just under its dashed 1.5 GiB limit, then the list of orders pods each with CPU and memory" style="width:340px; height:736px;"></div>
+</div>
+</div>
+<aside>Tapping an app name opens its screen. Live figures come from the Kubernetes metrics API, served by metrics-server; the charts come from Prometheus when its address is configured, and kubops says so plainly when it is not. Here orders runs close to its memory limit all day, which tells you to raise the limit before it is OOM-killed, not to add replicas. Reading usage is journaled like any other read.</aside>
 </section>
 <section id="statement" class="accent fill" data-transition="fade">
 <p class="eyebrow" style="color:#E3ECFD;">The thread through the journey</p>
