@@ -362,6 +362,14 @@ your tailnet policy allows. Nothing is exposed on the internet. The Tailscale st
    ```
    Merge these into your existing policy. Other `tag:k8s` services become reachable by the group too: give kubops its
    own tag with the `tailscale.com/tags` annotation in `deploy/tailscale.yaml` if that is too wide.
+
+   To admit only specific devices (say, one Mac and one phone) instead of a group, use their tailnet addresses:
+   ```json
+   "hosts":  { "my-mac": "100.x.y.z", "my-phone": "100.x.y.z" },
+   "grants": [ { "src": ["my-mac", "my-phone"], "dst": ["tag:k8s"], "ip": ["tcp:443"] } ]
+   ```
+   Either way, remove the default allow-all rule, or every device on the tailnet can connect. Keep any rules your
+   other services need.
 3. **OAuth client** (Settings › OAuth clients): tag `tag:k8s-operator`, with the scopes the operator docs list. Keep
    the client ID and secret for the next step.
 
