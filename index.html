@@ -101,6 +101,9 @@ section.fill { display: flex; flex-direction: column; }
 .fill .term p { font-size: 30px; line-height: 1.8; }
 .fill .close-foot { margin-top: auto; }
 
+/* x-connector used as a horizontal flow arrow */
+x-connector { display: block; flex: none; height: 0 !important; border-top: 2px solid currentColor; position: relative; }
+x-connector::after { content: ''; position: absolute; right: -2px; top: -7px; border-left: 10px solid currentColor; border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
 /* ================= viewer ================= */
 html, body { margin: 0; height: 100%; background: #0B1120; overflow: hidden; overscroll-behavior: none; }
 body { -webkit-tap-highlight-color: transparent; }
@@ -332,7 +335,7 @@ body.m #toggle-full { display: none; }
 <p class="eyebrow">Guardrails along the way</p>
 <h2>Simple on the phone, strict behind it</h2>
 <div class="grid4">
-<div class="gcard"><h3>Your name on every entry</h3><p>Sign in once with a personal token, or come through your company’s single sign-on proxy.</p></div>
+<div class="gcard"><h3>Your name on every entry</h3><p>Sign in once with a personal token, through single sign-on, or with your Tailscale login.</p></div>
 <div class="gcard"><h3>Confirm before change</h3><p>Scale, restart and delete always ask first, and say what they will do.</p></div>
 <div class="gcard"><h3>Only enabled namespaces</h3><p>kubops’ role is granted namespace by namespace, never cluster-wide. Others are refused.</p></div>
 <div class="gcard"><h3>A shell on a leash</h3><p>An allow-list limits commands; removing one permission turns the shell off.</p></div>
@@ -341,6 +344,31 @@ body.m #toggle-full { display: none; }
 <div class="phones"><div class="phone"><img src="img/11-login.png" alt="Sign in screen asking for an access token, with a Continue button" style="width:370px; height:801px;"></div></div>
 </div>
 <aside>When tokens are enabled, the first visit shows this sign-in screen; the token stays on the device. With single sign-on, there is no screen at all and the proxy passes the user's identity. Either way, the name in the journal is the person, not a shared account.</aside>
+</section>
+<section id="reach">
+<div class="step">
+<div class="text">
+<p class="eyebrow">Getting there · Tailscale</p>
+<h2>Reach it privately</h2>
+<p class="lead">Open kubops from anywhere with the Tailscale app on, without putting it on the internet.</p>
+<div style="display:flex; align-items:stretch; margin-top:48px;">
+<p style="margin:0; flex:none; width:256px; box-sizing:border-box; padding:20px 20px; background:var(--card); border:1px solid var(--line); border-radius:14px; font-size:24px; line-height:1.4; color:var(--body);"><b style="color:var(--ink)">1. Phone</b><br>Tailscale app on</p>
+<x-connector style="width:48px; height:2px; align-self:center; color:var(--accent)"></x-connector>
+<p style="margin:0; flex:none; width:256px; box-sizing:border-box; padding:20px 20px; background:var(--card); border:1px solid var(--line); border-radius:14px; font-size:24px; line-height:1.4; color:var(--body);"><b style="color:var(--ink)">2. Your tailnet</b><br>encrypted, private</p>
+<x-connector style="width:48px; height:2px; align-self:center; color:var(--accent)"></x-connector>
+<p style="margin:0; flex:none; width:256px; box-sizing:border-box; padding:20px 20px; background:var(--card); border:2px solid var(--accent); border-radius:14px; font-size:24px; line-height:1.4; color:var(--body);"><b style="color:var(--ink)">3. Tailscale proxy</b><br>adds your login</p>
+<x-connector style="width:48px; height:2px; align-self:center; color:var(--accent)"></x-connector>
+<p style="margin:0; flex:none; width:256px; box-sizing:border-box; padding:20px 20px; background:var(--card); border:1px solid var(--line); border-radius:14px; font-size:24px; line-height:1.4; color:var(--body);"><b style="color:var(--ink)">4. kubops</b><br>journals it</p>
+</div>
+<div class="notes">
+<div class="note"><p><b>No public endpoint</b>: only devices your tailnet allows reach <span class="mono">kubops.&lt;tailnet&gt;.ts.net</span>.</p></div>
+<div class="note"><p><b>No token to type</b>: your tailnet login is the name in the top bar and on every entry.</p></div>
+<div class="note"><p><b>One file to apply</b>: <span class="mono">deploy/tailscale.yaml</span>, an Ingress plus a policy that lets only the proxy in.</p></div>
+</div>
+</div>
+<div class="phones"><div class="phone"><img src="img/15-tailscale-journal.png" alt="Journal screen reached over Tailscale: the top bar shows alice@example.com, and every entry, pod.exec, pods.list and pod.logs, is recorded for alice@example.com" style="width:370px; height:801px;"></div></div>
+</div>
+<aside>The phone joins your private tailnet through the Tailscale app. The Tailscale Kubernetes operator gives kubops a private HTTPS name on it, and its proxy tells kubops who is calling, so the journal records each person's tailnet login without any token. A NetworkPolicy lets only that proxy reach kubops, and the tailnet policy decides which people and devices get there at all.</aside>
 </section>
 <section id="close" class="dark fill">
 <p class="eyebrow">Try the journey yourself</p>
@@ -361,7 +389,7 @@ body.m #toggle-full { display: none; }
 </div>
 </div>
 <p class="lead close-foot">Open it on your phone, sign in, and every step you take lands in the journal.</p>
-<aside>Demo mode serves fake namespaces so you can try every screen, picker included, without a cluster. For real namespaces, the manifest creates the service account, its role, the journal volume and the app in its home namespace; list the others in the kubops ConfigMap and apply namespace-access.yaml in each. Reach it with kubectl port-forward, and expose it with an HTTPS ingress for phone access.</aside>
+<aside>Demo mode serves fake namespaces so you can try every screen, picker included, without a cluster. For real namespaces, the manifest creates the service account, its role, the journal volume and the app in its home namespace; list the others in the kubops ConfigMap and apply namespace-access.yaml in each. Reach it with kubectl port-forward, or from your phone over Tailscale by applying deploy/tailscale.yaml.</aside>
 </section>
 </div></div>
 <div id="notes" aria-live="polite"></div>
