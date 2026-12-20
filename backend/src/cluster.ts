@@ -1,5 +1,6 @@
 import { Writable } from 'node:stream';
 import * as k8s from '@kubernetes/client-node';
+import { parseCpu, parseMemory } from './quantity.js';
 
 export interface PodSummary {
   name: string;
@@ -14,6 +15,23 @@ export interface PodSummary {
   owner?: string;
   containers: string[];
   labels: Record<string, string>;
+  /** Sum over the pod's containers. CPU in millicores, memory in bytes; null = not set (or, for a limit, unlimited). */
+  resources?: PodResources;
+}
+
+export interface PodResources {
+  cpuRequest: number | null;
+  cpuLimit: number | null;
+  memoryRequest: number | null;
+  memoryLimit: number | null;
+}
+
+/** Live usage per pod, from the metrics API. CPU in millicores, memory in bytes. */
+export interface PodMetrics {
+  /** False when the cluster serves no metrics API (no metrics-server) or kubops may not read it. */
+  available: boolean;
+  reason?: string;
+  pods: Record<string, { cpu: number; memory: number }>;
 }
 
 export interface WorkloadSummary {
@@ -58,6 +76,7 @@ export interface Cluster {
   listPods(ns: string): Promise<PodSummary[]>;
   listWorkloads(ns: string): Promise<WorkloadSummary[]>;
   listEvents(ns: string): Promise<EventSummary[]>;
+  podMetrics(ns: string): Promise<PodMetrics>;
   podLogs(ns: string, pod: string, opts: { container?: string; tailLines?: number; previous?: boolean }): Promise<string>;
   deletePod(ns: string, pod: string): Promise<void>;
   scale(ns: string, ref: WorkloadRef, replicas: number): Promise<void>;
@@ -86,6 +105,30 @@ function podStatus(p: k8s.V1Pod): string {
   return p.status?.reason ?? p.status?.phase ?? 'Unknown';
 }
 
+/** Requests and limits of a pod: the sum over its containers. A limit is null as soon as one container has none. */
+export function podResources(containers: k8s.V1Container[]): PodResources {
+  const sum = (pick: (c: k8s.V1Container) => string | undefined, parse: (q: string) => number, allOrNothing: boolean) => {
+    let total = 0;
+    let seen = 0;
+    for (const c of containers) {
+      const q = pick(c);
+      if (q === undefined) {
+        if (allOrNothing) return null;
+        continue;
+      }
+      total += parse(q);
+      seen++;
+    }
+    return seen ? total : null;
+  };
+  return {
+    cpuRequest: sum((c) => c.resources?.requests?.cpu, parseCpu, false),
+    cpuLimit: sum((c) => c.resources?.limits?.cpu, parseCpu, true),
+    memoryRequest: sum((c) => c.resources?.requests?.memory, parseMemory, false),
+    memoryLimit: sum((c) => c.resources?.limits?.memory, parseMemory, true),
+  };
+}
+
 class CappedSink extends Writable {
   private chunks: Buffer[] = [];
   private size = 0;
@@ -112,10 +155,12 @@ export class KubernetesCluster implements Cluster {
   private readonly core: k8s.CoreV1Api;
   private readonly apps: k8s.AppsV1Api;
   private readonly execApi: k8s.Exec;
+  private readonly custom: k8s.CustomObjectsApi;
 
   constructor(kc: k8s.KubeConfig = KubernetesCluster.defaultConfig()) {
     this.core = kc.makeApiClient(k8s.CoreV1Api);
     this.apps = kc.makeApiClient(k8s.AppsV1Api);
+    this.custom = kc.makeApiClient(k8s.CustomObjectsApi);
     this.execApi = new k8s.Exec(kc);
   }
 
@@ -144,6 +189,7 @@ export class KubernetesCluster implements Cluster {
           owner: p.metadata?.ownerReferences?.[0] ? `${p.metadata.ownerReferences[0].kind}/${p.metadata.ownerReferences[0].name}` : undefined,
           containers: (p.spec?.containers ?? []).map((c) => c.name),
           labels: p.metadata?.labels ?? {},
+          resources: podResources(p.spec?.containers ?? []),
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -184,6 +230,33 @@ export class KubernetesCluster implements Cluster {
       }))
       .sort((a, b) => (b.lastSeen ?? '').localeCompare(a.lastSeen ?? ''))
       .slice(0, 200);
+  }
+
+  /** Same data as `kubectl top pods`: the metrics API served by metrics-server. */
+  async podMetrics(ns: string): Promise<PodMetrics> {
+    let res: { items?: { metadata?: { name?: string }; containers?: { usage?: { cpu?: string; memory?: string } }[] }[] };
+    try {
+      res = (await this.custom.listNamespacedCustomObject({ group: 'metrics.k8s.io', version: 'v1beta1', namespace: ns, plural: 'pods' })) as typeof res;
+    } catch (e) {
+      const code = (e as { code?: number }).code;
+      // 404: no metrics API in this cluster; 503: metrics-server not ready; 403: kubops may not read it
+      if (code === 404 || code === 503) return { available: false, reason: 'no metrics API (is metrics-server installed?)', pods: {} };
+      if (code === 403) return { available: false, reason: 'kubops may not read metrics.k8s.io pods', pods: {} };
+      throw e;
+    }
+    const pods: PodMetrics['pods'] = {};
+    for (const item of res.items ?? []) {
+      const name = item.metadata?.name;
+      if (!name) continue;
+      let cpu = 0;
+      let memory = 0;
+      for (const c of item.containers ?? []) {
+        cpu += c.usage?.cpu ? parseCpu(c.usage.cpu) : 0;
+        memory += c.usage?.memory ? parseMemory(c.usage.memory) : 0;
+      }
+      pods[name] = { cpu, memory };
+    }
+    return { available: true, pods };
   }
 
   async podLogs(ns: string, pod: string, opts: { container?: string; tailLines?: number; previous?: boolean }): Promise<string> {

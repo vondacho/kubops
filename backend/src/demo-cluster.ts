@@ -1,4 +1,5 @@
-import type { Cluster, EventSummary, ExecResult, PodSummary, WorkloadRef, WorkloadSummary } from './cluster.js';
+import type { Cluster, EventSummary, ExecResult, PodMetrics, PodResources, PodSummary, WorkloadRef, WorkloadSummary } from './cluster.js';
+import { HISTORY_RANGES, stepFor, type HistoryRange, type HistoryTarget, type MetricsHistory, type UsageHistory } from './metrics.js';
 
 const w = (kind: WorkloadSummary['kind'], name: string, replicas: number, ready: number, image: string): WorkloadSummary => ({
   kind, name, replicas, ready, updated: replicas, available: ready, images: [image], selector: { app: name },
@@ -23,8 +24,29 @@ const SEEDS: WorkloadSummary[][] = [
   ],
 ];
 
+const Mi = 2 ** 20;
+/** Per pod: requests and limits (CPU millicores, memory bytes, null = none) and typical usage. */
+const PROFILES: Record<string, PodResources & { cpu: number; memory: number }> = {
+  'api-gateway': { cpuRequest: 100, cpuLimit: 500, memoryRequest: 128 * Mi, memoryLimit: 256 * Mi, cpu: 60, memory: 90 * Mi },
+  orders: { cpuRequest: 250, cpuLimit: 1000, memoryRequest: 384 * Mi, memoryLimit: 512 * Mi, cpu: 180, memory: 460 * Mi },
+  payments: { cpuRequest: 200, cpuLimit: 500, memoryRequest: 256 * Mi, memoryLimit: 512 * Mi, cpu: 0, memory: 0 },
+  postgres: { cpuRequest: 500, cpuLimit: 2000, memoryRequest: 1024 * Mi, memoryLimit: 2048 * Mi, cpu: 320, memory: 1130 * Mi },
+  catalog: { cpuRequest: 100, cpuLimit: 500, memoryRequest: 192 * Mi, memoryLimit: 384 * Mi, cpu: 40, memory: 150 * Mi },
+  search: { cpuRequest: 500, cpuLimit: 2000, memoryRequest: 1024 * Mi, memoryLimit: 2048 * Mi, cpu: 650, memory: 1430 * Mi },
+  redis: { cpuRequest: 100, cpuLimit: null, memoryRequest: 256 * Mi, memoryLimit: 512 * Mi, cpu: 25, memory: 210 * Mi },
+  grafana: { cpuRequest: 100, cpuLimit: 500, memoryRequest: 128 * Mi, memoryLimit: 512 * Mi, cpu: 15, memory: 160 * Mi },
+  prometheus: { cpuRequest: 250, cpuLimit: 1000, memoryRequest: 1024 * Mi, memoryLimit: 2048 * Mi, cpu: 210, memory: 1330 * Mi },
+};
+
+/** Small stable number in [0, 1) derived from a string, so each pod keeps its own personality. */
+function hash01(s: string): number {
+  let h = 2166136261;
+  for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return ((h >>> 0) % 1000) / 1000;
+}
+
 /** In-memory namespaces for UI development and demos (KUBOPS_DEMO=true). Not for production. */
-export class DemoCluster implements Cluster {
+export class DemoCluster implements Cluster, MetricsHistory {
   private readonly spaces = new Map<string, DemoNamespace>();
 
   constructor(namespaces: string[]) {
@@ -40,6 +62,8 @@ export class DemoCluster implements Cluster {
   listPods(ns: string) { return this.ns(ns).listPods(); }
   listWorkloads(ns: string) { return this.ns(ns).listWorkloads(); }
   listEvents(ns: string) { return this.ns(ns).listEvents(); }
+  podMetrics(ns: string) { return this.ns(ns).podMetrics(); }
+  history(ns: string, target: HistoryTarget, range: HistoryRange) { return this.ns(ns).history(target, range); }
   podLogs(ns: string, pod: string) { return this.ns(ns).podLogs(pod); }
   deletePod(ns: string, pod: string) { return this.ns(ns).deletePod(pod); }
   scale(ns: string, ref: WorkloadRef, replicas: number) { return this.ns(ns).scale(ref, replicas); }
@@ -81,6 +105,7 @@ class DemoNamespace {
         owner: `${w.kind}/${w.name}`,
         containers: w.name === 'orders' ? ['orders', 'envoy'] : [w.name],
         labels: w.selector,
+        resources: PROFILES[w.name] ? { cpuRequest: PROFILES[w.name].cpuRequest, cpuLimit: PROFILES[w.name].cpuLimit, memoryRequest: PROFILES[w.name].memoryRequest, memoryLimit: PROFILES[w.name].memoryLimit } : undefined,
       });
     }
     this.pods.sort((a, b) => a.name.localeCompare(b.name));
@@ -89,6 +114,52 @@ class DemoNamespace {
   async listPods() { return structuredClone(this.pods); }
   async listWorkloads() { return structuredClone(this.workloads); }
   async listEvents() { return structuredClone(this.events); }
+
+  /** Usage of a running pod at time t (ms): its profile, its own offset, and a slow wave. */
+  private usageAt(pod: PodSummary, t: number): { cpu: number; memory: number } | undefined {
+    const w = this.workloads.find((w) => pod.owner === `${w.kind}/${w.name}`);
+    const p = w && PROFILES[w.name];
+    if (!p || pod.status !== 'Running') return undefined;
+    const k = hash01(pod.name);
+    const day = Math.sin((2 * Math.PI * t) / 86_400_000 - 1.2); // quieter at night
+    const hours = Math.sin(t / 5_400_000 + k * 6.28);
+    const noise = hash01(`${pod.name}:${Math.floor(t / 300_000)}`) - 0.5; // changes every 5 minutes
+    return {
+      cpu: Math.max(1, Math.round(p.cpu * (0.85 + 0.3 * k) * (1 + 0.3 * day + 0.12 * hours + 0.2 * noise))),
+      memory: Math.round(p.memory * (0.95 + 0.1 * k) * (1 + 0.03 * day + 0.02 * hours + 0.01 * noise)),
+    };
+  }
+
+  async podMetrics(): Promise<PodMetrics> {
+    const pods: PodMetrics['pods'] = {};
+    for (const p of this.pods) {
+      const u = this.usageAt(p, Date.now());
+      if (u) pods[p.name] = u;
+    }
+    return { available: true, pods };
+  }
+
+  async history(target: HistoryTarget, range: HistoryRange): Promise<UsageHistory> {
+    const pods =
+      'pod' in target
+        ? [this.find(target.pod)]
+        : (this.workload(target), this.pods.filter((p) => p.owner === `${target.kind}/${target.name}`));
+    const step = stepFor(range);
+    const end = Math.floor(Date.now() / 1000 / step) * step;
+    const cpu: [number, number][] = [];
+    const memory: [number, number][] = [];
+    for (let s = end - HISTORY_RANGES[range]; s <= end; s += step) {
+      let c = 0;
+      let m = 0;
+      let any = false;
+      for (const p of pods) {
+        const u = this.usageAt(p, s * 1000);
+        if (u) { c += u.cpu; m += u.memory; any = true; }
+      }
+      if (any) { cpu.push([s, c]); memory.push([s, m]); }
+    }
+    return { range, step, cpu, memory };
+  }
 
   async podLogs(pod: string) {
     this.find(pod);

@@ -5,12 +5,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import request from 'supertest';
 import { createApp } from './app.js';
-import type { Cluster } from './cluster.js';
+import type { Cluster, PodMetrics } from './cluster.js';
+import type { MetricsHistory } from './metrics.js';
 import { loadConfig } from './config.js';
 import { Journal } from './journal.js';
 
 const calls: string[] = [];
+let metrics: PodMetrics = { available: true, pods: {} };
 const fake: Cluster = {
+  podMetrics: async () => metrics,
   listPods: async (ns) => [
     { name: `web-${ns}`, phase: 'Running', status: 'Running', ready: '1/1', restarts: 0, containers: ['web'], labels: {} },
   ],
@@ -33,14 +36,15 @@ const fake: Cluster = {
 let file: string;
 let journal: Journal;
 
-function app(env: Record<string, string> = {}) {
-  return createApp(loadConfig({ KUBOPS_NAMESPACES: 'shop,payments', ...env }), fake, journal);
+function app(env: Record<string, string> = {}, history?: MetricsHistory) {
+  return createApp(loadConfig({ KUBOPS_NAMESPACES: 'shop,payments', ...env }), fake, journal, history);
 }
 
 beforeEach(() => {
   file = join(mkdtempSync(join(tmpdir(), 'kubops-')), 'journal.jsonl');
   journal = new Journal(file, { echo: false });
   calls.length = 0;
+  metrics = { available: true, pods: {} };
 });
 
 test('reads are journaled with the caller identity', async () => {
@@ -180,4 +184,72 @@ test('namespaces: the journal can be filtered by namespace', async () => {
 
 test('namespaces: invalid names in the configuration are rejected at startup', () => {
   assert.throws(() => loadConfig({ KUBOPS_NAMESPACES: 'shop,Bad_Name' }), /invalid namespace/);
+});
+
+test('usage adds up each app\'s pods, matched by selector', async () => {
+  const Mi = 2 ** 20;
+  const res0 = (cpuLimit: number | null) => ({ cpuRequest: 100, cpuLimit, memoryRequest: 128 * Mi, memoryLimit: 256 * Mi });
+  const cluster: Cluster = {
+    ...fake,
+    listWorkloads: async () => [
+      { kind: 'Deployment', name: 'web', replicas: 2, ready: 2, updated: 2, available: 2, images: [], selector: { app: 'web' } },
+      { kind: 'StatefulSet', name: 'db', replicas: 1, ready: 0, updated: 1, available: 0, images: [], selector: { app: 'db' } },
+    ],
+    listPods: async () => [
+      { name: 'web-a', phase: 'Running', status: 'Running', ready: '1/1', restarts: 0, containers: ['web'], labels: { app: 'web', x: '1' }, resources: res0(500) },
+      { name: 'web-b', phase: 'Running', status: 'Running', ready: '1/1', restarts: 0, containers: ['web'], labels: { app: 'web' }, resources: res0(500) },
+      { name: 'db-0', phase: 'Running', status: 'CrashLoopBackOff', ready: '0/1', restarts: 3, containers: ['db'], labels: { app: 'db' }, resources: res0(null) },
+      { name: 'job-x', phase: 'Running', status: 'Running', ready: '1/1', restarts: 0, containers: ['job'], labels: {} },
+    ],
+  };
+  metrics = { available: true, pods: { 'web-a': { cpu: 40, memory: 100 * Mi }, 'web-b': { cpu: 60, memory: 120 * Mi }, 'job-x': { cpu: 5, memory: Mi } } };
+  const res = await request(createApp(loadConfig({ KUBOPS_NAMESPACES: 'shop' }), cluster, journal)).get('/api/ns/shop/usage');
+  assert.equal(res.status, 200);
+  assert.equal(res.body.metrics, true);
+  const [web, db] = res.body.workloads;
+  assert.deepEqual(web, { kind: 'Deployment', name: 'web', pods: 2, cpu: 100, memory: 220 * Mi, cpuRequest: 200, cpuLimit: 1000, memoryRequest: 256 * Mi, memoryLimit: 512 * Mi });
+  // no metrics for the crashing pod, and one container without a CPU limit means no limit
+  assert.equal(db.cpu, null);
+  assert.equal(db.cpuLimit, null);
+  assert.equal(db.memoryLimit, 256 * Mi);
+  assert.deepEqual(res.body.pods.find((p: { name: string }) => p.name === 'job-x'), { name: 'job-x', cpu: 5, memory: Mi, cpuRequest: null, cpuLimit: null, memoryRequest: null, memoryLimit: null });
+  assert.equal(journal.query()[0].action, 'usage.read');
+});
+
+test('usage still answers without metrics-server', async () => {
+  metrics = { available: false, reason: 'no metrics API (is metrics-server installed?)', pods: {} };
+  const res = await request(app()).get('/api/ns/shop/usage');
+  assert.equal(res.status, 200);
+  assert.equal(res.body.metrics, false);
+  assert.match(res.body.reason, /metrics-server/);
+  assert.equal(res.body.pods[0].cpu, null);
+});
+
+test('history is 501 until Prometheus is configured, and checks its input', async () => {
+  let res = await request(app()).get('/api/ns/shop/workloads/Deployment/web/history?range=1h');
+  assert.equal(res.status, 501);
+  assert.match(res.body.error, /KUBOPS_PROMETHEUS_URL/);
+  assert.equal((await request(app()).get('/api/session')).body.history, false);
+
+  const seen: string[] = [];
+  const history: MetricsHistory = {
+    history: async (ns, target, range) => {
+      seen.push(`${ns} ${JSON.stringify(target)} ${range}`);
+      return { range, step: 30, cpu: [[1, 2]], memory: [[1, 3]] };
+    },
+  };
+  res = await request(app({}, history)).get('/api/ns/shop/workloads/Deployment/web/history?range=6h');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.cpu, [[1, 2]]);
+  res = await request(app({}, history)).get('/api/ns/payments/pods/web-1/history');
+  assert.equal(res.status, 200);
+  assert.deepEqual(seen, ['shop {"kind":"Deployment","name":"web"} 6h', 'payments {"pod":"web-1"} 1h']);
+  assert.equal((await request(app({}, history)).get('/api/session')).body.history, true);
+
+  assert.equal((await request(app({}, history)).get('/api/ns/shop/pods/web-1/history?range=7d')).status, 400);
+  assert.equal((await request(app({}, history)).get('/api/ns/shop/workloads/Job/x/history')).status, 400);
+  assert.equal((await request(app({}, history)).get('/api/ns/kube-system/pods/x/history')).status, 403);
+  const e = journal.query({ namespace: 'kube-system' })[0];
+  assert.equal(e.action, 'usage.history');
+  assert.equal(e.outcome, 'denied');
 });
