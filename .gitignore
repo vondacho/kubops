@@ -27,3 +27,4 @@ yarn-error.log*
 
 # kubops journal (local dev)
 backend/data/
+/.idea/

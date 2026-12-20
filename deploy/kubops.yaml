@@ -110,7 +110,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: kubops
-          image: ghcr.io/vondacho/kubops:sha-0547fb3 # updated by CI after each image build on main
+          image: ghcr.io/vondacho/kubops:latest
           ports: [{ containerPort: 8080, name: http }]
           env:
             # Option A: users authenticate with a token (comma-separated user:token).
