@@ -55,6 +55,15 @@ test('reads are journaled with the caller identity', async () => {
   assert.equal(e.namespace, 'shop');
 });
 
+test('a Tailscale login header identifies the caller', async () => {
+  const res = await request(app({ KUBOPS_USER_HEADER: 'Tailscale-User-Login' }))
+    .get('/api/ns/shop/pods')
+    .set('Tailscale-User-Login', 'alice@example.com')
+    .set('x-forwarded-user', 'mallory');
+  assert.equal(res.status, 200);
+  assert.equal(journal.query()[0].user, 'alice@example.com');
+});
+
 test('reads can be excluded from the journal', async () => {
   await request(app({ KUBOPS_JOURNAL_READS: 'false' })).get('/api/ns/shop/pods');
   assert.equal(journal.query().length, 0);

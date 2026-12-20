@@ -1,0 +1,44 @@
+# Optional: reach kubops from your phone over Tailscale, without any public endpoint.
+#
+# Prerequisites (once per cluster and tailnet, see README "Phone access over Tailscale"):
+#   - MagicDNS and HTTPS certificates enabled on the tailnet
+#   - the Tailscale Kubernetes operator installed (Helm chart, OAuth client, tag:k8s-operator)
+#
+# Apply in the namespace kubops runs in:
+#   kubectl -n kubops apply -f deploy/tailscale.yaml
+# kubops is then served at https://kubops.<your-tailnet>.ts.net to the devices your tailnet policy allows.
+#
+# Never add the tailscale.com/funnel annotation: Funnel would publish kubops on the internet.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kubops
+  # annotations:
+  #   tailscale.com/tags: tag:kubops   # default tag:k8s; a dedicated tag allows a narrower tailnet rule
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: kubops
+      port: { number: 80 }
+  tls:
+    - hosts: [kubops]
+---
+# Only the Tailscale proxy may talk to kubops. This matters when kubops trusts an identity header
+# (KUBOPS_USER_HEADER=tailscale-user-login): nothing else in the cluster can then send that header.
+# Enforced only by CNIs that implement NetworkPolicy. Adjust the namespace if the operator's proxies
+# do not run in "tailscale".
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kubops-tailscale-only
+spec:
+  podSelector:
+    matchLabels: { app: kubops }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: tailscale }
+      ports:
+        - { port: 8080, protocol: TCP }
