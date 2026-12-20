@@ -78,6 +78,8 @@ Pick one:
 - **Tokens** — `KUBOPS_TOKENS=alice:<token>,bob:<token>` (from a Secret). The UI asks for the token once and keeps it on the device.
 - **Auth proxy** — leave `KUBOPS_TOKENS` empty and put oauth2-proxy / your ingress' SSO in front. kubops reads the identity from `KUBOPS_USER_HEADER` (default `x-forwarded-user`). Make sure the service is only reachable through the proxy, since the header is trusted.
 
+- **Tailscale** — when kubops is reached only through Tailscale (see [Phone access over Tailscale](#phone-access-over-tailscale)), leave `KUBOPS_TOKENS` empty and set `KUBOPS_USER_HEADER=tailscale-user-login`: the journal then records each person's tailnet login.
+
 Without either, users are journaled as `anonymous`.
 
 ## Shell commands
@@ -118,6 +120,24 @@ kubectl -n shop create secret generic kubops-tokens --from-literal=tokens='alice
 kubectl -n shop apply -f deploy/kubops.yaml
 kubectl -n shop port-forward svc/kubops 8080:80   # or expose it with an Ingress (HTTPS!)
 ```
+
+### Phone access over Tailscale
+
+[Tailscale](https://tailscale.com) puts kubops on your private tailnet: the phone reaches it at
+`https://kubops.<tailnet>.ts.net` with the Tailscale app on, and nothing is exposed on the internet.
+
+1. In the tailnet admin console, enable MagicDNS and HTTPS certificates, and create an OAuth client for the operator.
+2. Install the [Tailscale Kubernetes operator](https://tailscale.com/kb/1236/kubernetes-operator) with Helm, using
+   that OAuth client (it needs `tag:k8s-operator` to own `tag:k8s` in the tailnet policy).
+3. `kubectl -n kubops apply -f deploy/tailscale.yaml`: an Ingress of class `tailscale`, and a NetworkPolicy that only
+   lets the Tailscale proxy reach kubops.
+4. In the tailnet policy, allow only the on-call people (a group) to reach `tag:k8s`, or a dedicated tag set with the
+   `tailscale.com/tags` annotation.
+5. Identity: either keep kubops tokens, or drop them and set `KUBOPS_USER_HEADER=tailscale-user-login`. Tailscale
+   Serve, which the operator's Ingress uses, adds that header with the login of the person's device. The header is
+   trusted, so kubops must not be reachable any other way (no other Ingress or LoadBalancer). After switching, open a
+   few screens and check that the journal shows tailnet logins, not `anonymous`; requests from tagged devices carry
+   no login.
 
 ## Develop
 

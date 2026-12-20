@@ -112,6 +112,8 @@ spec:
               valueFrom: { secretKeyRef: { name: kubops-tokens, key: tokens, optional: true } }
             # Option B: leave KUBOPS_TOKENS empty and put an auth proxy (oauth2-proxy...) in front;
             # it must set this header with the user's identity.
+            # Over Tailscale (deploy/tailscale.yaml) use tailscale-user-login: the tailnet login of the
+            # person, set by the Tailscale proxy.
             - { name: KUBOPS_USER_HEADER, value: x-forwarded-user }
             - { name: KUBOPS_QUICK_COMMANDS_FILE, value: /config/quick-commands.json }
             - name: KUBOPS_NAMESPACES

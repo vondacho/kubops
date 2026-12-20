@@ -54,7 +54,7 @@ kubectl -n $NS rollout restart deployment/kubops
 kubectl -n $NS rollout status deployment/kubops
 ```
 
-Then run the health check. Expose the service through an HTTPS Ingress: tokens travel in a request header.
+Then run the health check. Expose the service through an HTTPS Ingress, since tokens travel in a request header, or keep it private and reach it over Tailscale (`deploy/tailscale.yaml`, README "Phone access over Tailscale").
 
 ## 2. Health check
 
