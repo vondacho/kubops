@@ -35,6 +35,7 @@ function clock(t: number): string {
         @if (offScale(); as o) {
           <p class="muted chart-note">{{ o }} (above the chart)</p>
         }
+        <div class="plot">
         <svg
           [attr.width]="width()"
           [attr.height]="H"
@@ -70,6 +71,7 @@ function clock(t: number): string {
             <strong>{{ format()(a.v) }}</strong><span class="muted"> · {{ clockOf(a.t) }}</span>
           </div>
         }
+        </div>
         <details class="chart-data">
           <summary>Data</summary>
           <table>
