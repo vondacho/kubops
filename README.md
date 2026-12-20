@@ -4,9 +4,9 @@ Small Kubernetes dashboard to easily monitor and manage the pods of your namespa
 
 | Apps | Pod | Shell | Journal |
 |---|---|---|---|
-| scale (stepper) and rolling restart of Deployments / StatefulSets | status, logs (per container, previous), delete | run a command in a pod, quick-command chips, history | who did what, when, with what result |
+| scale (stepper) and rolling restart of Deployments / StatefulSets, CPU and memory per app, live and over time | status, logs (per container, previous), delete | run a command in a pod, quick-command chips, history | who did what, when, with what result |
 
-**User journey:** [vondacho.github.io/kubops](https://vondacho.github.io/kubops/) (source: the [`gh-pages`](https://github.com/vondacho/kubops/tree/gh-pages) branch), an 11-slide walkthrough
+**User journey:** [vondacho.github.io/kubops](https://vondacho.github.io/kubops/) (source: the [`gh-pages`](https://github.com/vondacho/kubops/tree/gh-pages) branch), a 14-slide walkthrough
 of the app with real screens (arrow keys, click or swipe to navigate, <kbd>N</kbd> for speaker notes).
 
 ## Architecture
@@ -82,6 +82,33 @@ Pick one:
 
 Without either, users are journaled as `anonymous`.
 
+## Resource usage
+
+Each app card shows its CPU and memory: the sum over its pods (pods belong to an app when its selector
+matches their labels), against the summed limit, or the request when there is no limit. The meter turns
+amber from 80 % and red above 95 %. Tapping an app opens its screen, with its pods and their usage, and
+the pod screen shows the same for one pod.
+
+- **Live** — read from the Kubernetes metrics API (`metrics.k8s.io`, served by
+  [metrics-server](https://github.com/kubernetes-sigs/metrics-server)) when you open or refresh a screen;
+  there is no polling. Without metrics-server, kubops says "Live usage unavailable" and still shows
+  requests and limits. The `kubops` ClusterRole needs `get, list` on `metrics.k8s.io` `pods`.
+- **History** — 1h, 6h and 24h charts, from Prometheus when `KUBOPS_PROMETHEUS_URL` is set (ConfigMap key
+  `prometheus-url`). kubops queries the standard cAdvisor series scraped from the kubelets:
+
+  ```promql
+  sum(rate(container_cpu_usage_seconds_total{namespace="shop",pod=~"^orders-[a-z0-9]+-[a-z0-9]{5}$",container!="",container!="POD"}[5m]))
+  sum(container_memory_working_set_bytes{namespace="shop",pod=~"…",container!="",container!="POD"})
+  ```
+
+  An app's history follows its pod names, so pods replaced since then still count (Deployment:
+  `name-<hash>-<id>`, StatefulSet: `name-<n>`). The queries are built by the backend only; the browser
+  passes nothing but the app and the range. If Prometheus wants a token, put it in a file and set
+  `KUBOPS_PROMETHEUS_TOKEN_FILE`. Errors show as 502 (Prometheus refused or unreachable) or 504
+  (no answer within 10 s).
+
+Both are journaled as reads (`usage.read`, `usage.history`).
+
 ## Shell commands
 
 `POST /api/pods/:pod/exec` runs `sh -c "<command>"` in the container (non-interactive, `KUBOPS_EXEC_TIMEOUT_MS`, output capped at `KUBOPS_MAX_OUTPUT_BYTES`).
@@ -106,6 +133,8 @@ Without either, users are journaled as `anonymous`.
 | `KUBOPS_EXEC_TIMEOUT_MS` | `30000` | |
 | `KUBOPS_MAX_OUTPUT_BYTES` | `65536` | per stream |
 | `KUBOPS_QUICK_COMMANDS_FILE` | – | |
+| `KUBOPS_PROMETHEUS_URL` | – | Prometheus base URL for usage history; unset = live usage only |
+| `KUBOPS_PROMETHEUS_TOKEN_FILE` | – | file holding a bearer token for Prometheus |
 | `KUBOPS_STATIC_DIR` | – | serve the built SPA |
 | `KUBOPS_DEMO` | – | `true` = in-memory fake namespaces (those of `KUBOPS_NAMESPACES`), for UI work |
 

@@ -2,28 +2,34 @@ import { Component, effect, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ClusterApi } from '../core/cluster-api';
 import { errorMessage } from '../core/auth';
-import { Workload } from '../core/models';
+import { Workload, WorkloadUsage } from '../core/models';
 import { Ui } from '../core/ui';
 import { TimeAgoPipe } from '../shared/time-ago';
+import { UsageBars } from '../shared/usage-bars';
 
 @Component({
   selector: 'app-workloads',
-  imports: [RouterLink, TimeAgoPipe],
+  imports: [RouterLink, TimeAgoPipe, UsageBars],
   template: `
     <header class="page-head">
       <h1>Apps</h1>
-      <button class="icon" (click)="list.reload()" [disabled]="list.isLoading()" aria-label="Refresh">↻</button>
+      <button class="icon" (click)="refresh()" [disabled]="list.isLoading()" aria-label="Refresh">↻</button>
     </header>
 
     @if (list.error(); as err) {
       <p class="banner bad">{{ message(err) }}</p>
+    }
+    @if (usage.value(); as u) {
+      @if (!u.metrics) {
+        <p class="banner muted-banner">Live usage unavailable: {{ u.reason }}. Requests and limits are shown.</p>
+      }
     }
 
     @for (w of list.value(); track w.kind + w.name) {
       <article class="card">
         <div class="row">
           <div class="grow">
-            <h2>{{ w.name }}</h2>
+            <h2><a class="plain" [routerLink]="['/apps', w.kind, w.name]">{{ w.name }}</a></h2>
             <small class="muted">{{ w.kind }}@if (w.createdAt) { · {{ w.createdAt | timeAgo }} }</small>
           </div>
           <span class="pill" [class.good]="w.ready === w.replicas && w.replicas > 0" [class.warn]="w.ready !== w.replicas">
@@ -33,6 +39,9 @@ import { TimeAgoPipe } from '../shared/time-ago';
         <div class="meter"><span [style.width.%]="w.replicas ? (100 * w.ready) / w.replicas : 0"></span></div>
         @for (img of w.images; track $index) {
           <code class="image">{{ img }}</code>
+        }
+        @if (usageOf(w); as u) {
+          <app-usage-bars [figures]="u" />
         }
 
         <div class="row actions">
@@ -60,6 +69,7 @@ export class WorkloadsPage {
   private readonly api = inject(ClusterApi);
   private readonly ui = inject(Ui);
   protected readonly list = this.api.workloads();
+  protected readonly usage = this.api.usage();
   protected readonly busy = signal<string | null>(null);
   private readonly pending = signal<Record<string, number>>({});
   protected readonly message = errorMessage;
@@ -70,6 +80,15 @@ export class WorkloadsPage {
       this.api.ns();
       this.pending.set({});
     });
+  }
+
+  protected refresh() {
+    this.list.reload();
+    this.usage.reload();
+  }
+
+  protected usageOf(w: Workload): WorkloadUsage | undefined {
+    return this.usage.value()?.workloads.find((u) => u.kind === w.kind && u.name === w.name);
   }
 
   protected target(w: Workload) {
@@ -107,7 +126,7 @@ export class WorkloadsPage {
     try {
       await fn();
       this.ui.toast(done);
-      this.list.reload();
+      this.refresh();
     } catch (e) {
       this.ui.toast(errorMessage(e), 'error');
     } finally {

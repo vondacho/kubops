@@ -23,6 +23,10 @@ export interface Config {
   execTimeoutMs: number;
   maxOutputBytes: number;
   quickCommands: QuickCommand[];
+  /** Prometheus base URL for usage history; unset = no history. */
+  prometheusUrl?: string;
+  /** File holding a bearer token for Prometheus (optional). */
+  prometheusTokenFile?: string;
 }
 
 function parseTokens(raw: string | undefined): Map<string, string> {
@@ -54,6 +58,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   for (const ns of namespaces) {
     if (!/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/.test(ns)) throw new Error(`invalid namespace name "${ns}"`);
   }
+  const prometheusUrl = env.KUBOPS_PROMETHEUS_URL?.trim() || undefined;
+  if (prometheusUrl && !/^https?:\/\/[^\s]+$/.test(prometheusUrl)) throw new Error(`KUBOPS_PROMETHEUS_URL must be an http(s) URL, got "${prometheusUrl}"`);
   return {
     port: Number(env.PORT ?? 8080),
     namespace,
@@ -71,5 +77,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     execTimeoutMs: Number(env.KUBOPS_EXEC_TIMEOUT_MS ?? 30_000),
     maxOutputBytes: Number(env.KUBOPS_MAX_OUTPUT_BYTES ?? 64 * 1024),
     quickCommands: parseQuickCommands(env.KUBOPS_QUICK_COMMANDS_FILE),
+    prometheusUrl,
+    prometheusTokenFile: env.KUBOPS_PROMETHEUS_TOKEN_FILE?.trim() || undefined,
   };
 }

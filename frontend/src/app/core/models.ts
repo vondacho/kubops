@@ -6,6 +6,8 @@ export interface Session {
   namespaces: string[];
   quickCommands: QuickCommand[];
   execRestricted: boolean;
+  /** Whether usage history (Prometheus) is configured. */
+  history?: boolean;
 }
 
 export interface QuickCommand {
@@ -83,4 +85,42 @@ export interface JournalEntry {
   stderr?: string;
   truncated?: boolean;
   hash: string;
+}
+
+/** Usage next to requests and limits. CPU in millicores, memory in bytes; null = unknown or not set. */
+export interface UsageFigures {
+  cpu: number | null;
+  memory: number | null;
+  cpuRequest: number | null;
+  cpuLimit: number | null;
+  memoryRequest: number | null;
+  memoryLimit: number | null;
+}
+
+export interface WorkloadUsage extends UsageFigures {
+  kind: WorkloadKind;
+  name: string;
+  pods: number;
+}
+
+export interface PodUsage extends UsageFigures {
+  name: string;
+  workload?: string;
+}
+
+export interface NamespaceUsage {
+  metrics: boolean;
+  reason?: string;
+  workloads: WorkloadUsage[];
+  pods: PodUsage[];
+}
+
+export type HistoryRange = '1h' | '6h' | '24h';
+
+/** Points are [unix seconds, value]; CPU in millicores, memory in bytes. */
+export interface UsageHistory {
+  range: HistoryRange;
+  step: number;
+  cpu: [number, number][];
+  memory: [number, number][];
 }

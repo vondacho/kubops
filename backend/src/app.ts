@@ -5,6 +5,8 @@ import { resolve } from 'node:path';
 import type { Cluster, WorkloadRef } from './cluster.js';
 import type { Config } from './config.js';
 import { Journal, JournalInput, JournalKind } from './journal.js';
+import { HISTORY_RANGES, type HistoryRange, type HistoryTarget, type MetricsHistory } from './metrics.js';
+import { summarizeUsage } from './usage.js';
 
 declare module 'express-serve-static-core' {
   interface Request {
@@ -58,7 +60,7 @@ function workloadRef(req: Request): WorkloadRef {
   return { kind, name: name(req.params.name, 'workload name') };
 }
 
-export function createApp(cfg: Config, cluster: Cluster, journal: Journal) {
+export function createApp(cfg: Config, cluster: Cluster, journal: Journal, metricsHistory?: MetricsHistory) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', true);
@@ -156,6 +158,7 @@ export function createApp(cfg: Config, cluster: Cluster, journal: Journal) {
       namespaces: cfg.namespaces,
       quickCommands: cfg.quickCommands,
       execRestricted: cfg.execAllowlist.length > 0,
+      history: !!metricsHistory,
     });
   });
 
@@ -169,6 +172,28 @@ export function createApp(cfg: Config, cluster: Cluster, journal: Journal) {
     journaled(req, res, { kind: 'read', action: 'workloads.list' }, () => cluster.listWorkloads(nsOf(req))),
   );
   nsApi.get('/events', (req, res) => journaled(req, res, { kind: 'read', action: 'events.list' }, () => cluster.listEvents(nsOf(req))));
+  nsApi.get('/usage', (req, res) =>
+    journaled(req, res, { kind: 'read', action: 'usage.read' }, async () => {
+      const ns = nsOf(req);
+      const [workloads, pods, metrics] = await Promise.all([cluster.listWorkloads(ns), cluster.listPods(ns), cluster.podMetrics(ns)]);
+      return summarizeUsage(workloads, pods, metrics);
+    }),
+  );
+
+  const history = (req: Request, res: Response, target: () => HistoryTarget, label: string) => {
+    const range = (typeof req.query.range === 'string' ? req.query.range : '1h') as HistoryRange;
+    return journaled(req, res, { kind: 'read', action: 'usage.history', target: label, params: { range } }, async () => {
+      const t = target();
+      if (!(range in HISTORY_RANGES)) throw new HttpError(400, `range must be one of ${Object.keys(HISTORY_RANGES).join(', ')}`);
+      if (!metricsHistory) throw new HttpError(501, 'history needs KUBOPS_PROMETHEUS_URL');
+      return metricsHistory.history(nsOf(req), t, range);
+    });
+  };
+  nsApi.get('/workloads/:kind/:name/history', (req, res) =>
+    history(req, res, () => workloadRef(req), `${req.params.kind}/${req.params.name}`),
+  );
+  nsApi.get('/pods/:name/history', (req, res) => history(req, res, () => ({ pod: name(req.params.name, 'pod name') }), `pod/${req.params.name}`));
+
   nsApi.get('/pods/:name/logs', (req, res) => {
     const pod = req.params.name;
     const params = {

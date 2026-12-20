@@ -21,6 +21,7 @@ NS=kubops
 | respond to a leak or misuse | [9](#9-security-incident) |
 | remove it | [10](#10-uninstall) |
 | reach it from my phone over Tailscale | [11](#11-phone-access-over-tailscale) |
+| show CPU and memory, live and over time | [12](#12-cpu-and-memory-usage) |
 
 ## Know before you operate
 
@@ -68,7 +69,8 @@ kubectl -n $NS logs deploy/kubops | grep 'kubops listening'
 ```
 
 The startup line must show `"auth":"token"` (or `header:…` if you use a proxy), the expected `namespaces`,
-and an `execAllowlist` count above 0 (0 means any command is allowed).
+an `execAllowlist` count above 0 (0 means any command is allowed), and `"history":"prometheus"` if you set a
+Prometheus URL (`"off"` otherwise; section 12).
 
 Check the API and the journal:
 
@@ -97,6 +99,16 @@ kubectl -n $NS set image deployment/kubops kubops="$IMAGE"
 kubectl -n $NS rollout status deployment/kubops
 ```
 
+**Upgrading to the release with CPU and memory usage:** the image alone does not grant the new permission.
+Add it to the ClusterRole (cluster-level rights, once), then upgrade as usual:
+
+```sh
+kubectl patch clusterrole kubops --type=json \
+  -p '[{"op":"add","path":"/rules/-","value":{"apiGroups":["metrics.k8s.io"],"resources":["pods"],"verbs":["get","list"]}}]'
+```
+
+Without it the Apps screen says "Live usage unavailable: kubops may not read metrics.k8s.io pods"; nothing else breaks.
+
 **The manifest itself changed:** review the diff, apply, then restore your local settings.
 
 ```sh
@@ -105,7 +117,7 @@ kubectl -n $NS diff -f deploy/kubops.yaml
 kubectl -n $NS apply -f deploy/kubops.yaml
 kubectl -n $NS delete rolebinding kubops
 kubectl -n $NS patch configmap kubops --type merge -p '{"data":{"namespaces":"shop,payments"}}'
-# also restore exec-allowlist and quick-commands.json if you had customised them
+# also restore exec-allowlist, quick-commands.json and prometheus-url if you had customised them
 kubectl -n $NS rollout restart deployment/kubops
 ```
 
@@ -284,6 +296,7 @@ kubectl -n $NS logs deploy/kubops --previous
 | Command times out | over 30 s (`KUBOPS_EXEC_TIMEOUT_MS`) | it may still be running in the pod; check before retrying |
 | Everyone is `anonymous` | no tokens, and no proxy header | treat as exposed: section 9 |
 | Tailscale problems | | section 11, troubleshooting |
+| "Live usage unavailable" or no CPU and memory charts | metrics-server, permission or Prometheus | section 12, troubleshooting |
 
 **Journal volume full.** kubops journals *after* acting, so a scale, restart or delete that returned `500`
 may have happened. Check the real state with `kubectl` before retrying. Then archive the journal
@@ -435,3 +448,53 @@ kubectl -n $NS delete -f deploy/tailscale.yaml                                 #
 | Certificate warning | HTTPS certificates disabled, or first request still in progress | enable HTTPS in the admin console; retry after a minute |
 | Everyone is `anonymous` after dropping tokens | header not passed, or a re-apply reset `KUBOPS_USER_HEADER` | roll back, then check the env var |
 
+## 12. CPU and memory usage
+
+Live usage needs metrics-server in the cluster; the charts also need Prometheus. See the
+[README](../README.md#resource-usage) for what is shown and the queries used.
+
+### Live usage (metrics-server)
+
+```sh
+kubectl get apiservice v1beta1.metrics.k8s.io           # AVAILABLE must be True
+kubectl top pods -n shop                                # what kubops will show
+kubectl auth can-i list pods.metrics.k8s.io -n shop --as=system:serviceaccount:$NS:kubops   # yes
+```
+
+If the API service is missing, install metrics-server (its project publishes a manifest and a Helm chart;
+managed clusters often have it already). If `can-i` says no, add the rule (section 3, upgrade).
+
+### History (Prometheus)
+
+kubops needs a Prometheus that scrapes the kubelets' cAdvisor endpoint (`container_cpu_usage_seconds_total`,
+`container_memory_working_set_bytes` with `namespace`, `pod` and `container` labels), which kube-prometheus-stack
+and most Prometheus setups do by default. Find its in-cluster address, check it from the kubops namespace, then
+set it:
+
+```sh
+kubectl get svc -A | grep -i prometheus                  # e.g. prometheus-server in monitoring
+kubectl -n $NS run promcheck --rm -it --restart=Never --image=curlimages/curl -- \
+  curl -s 'http://prometheus-server.monitoring.svc/api/v1/query?query=count(container_memory_working_set_bytes{namespace="shop"})'
+kubectl -n $NS patch configmap kubops --type merge -p '{"data":{"prometheus-url":"http://prometheus-server.monitoring.svc"}}'
+kubectl -n $NS rollout restart deployment/kubops
+kubectl -n $NS logs deploy/kubops | grep 'kubops listening'          # "history":"prometheus"
+```
+
+A path prefix is allowed (`http://host/prometheus`): kubops appends `/api/v1/query_range`. If Prometheus
+needs a bearer token, create the `kubops-prometheus` Secret and uncomment the matching lines in
+`deploy/kubops.yaml`. If a NetworkPolicy guards Prometheus, allow traffic from the kubops pod.
+
+To turn history off, set `prometheus-url` back to `""` and restart.
+
+### Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| "Live usage unavailable: no metrics API" | metrics-server not installed or not ready | `kubectl get apiservice v1beta1.metrics.k8s.io`; install or repair metrics-server |
+| "Live usage unavailable: kubops may not read metrics.k8s.io pods" | ClusterRole lacks the rule | section 3, upgrade |
+| Usage shows for pods but not for an app | the app's selector does not match its pods' labels | `kubectl -n shop get deploy <name> -o jsonpath='{.spec.selector}'` |
+| "History is off" on the app screen | `prometheus-url` empty, or not restarted since | set it, then restart |
+| `502 Prometheus unreachable` | wrong URL, DNS, or a NetworkPolicy | run the `promcheck` command above |
+| `502 Prometheus: …` | Prometheus refused the query (auth, bad URL path) | the message is Prometheus's own; check the token and the path prefix |
+| `504` | Prometheus took over 10 s | retry with a shorter range; check Prometheus load |
+| "No data for this period" | the cAdvisor series are not scraped, or carry other label names | run the `count(...)` query above; empty means Prometheus does not have them |

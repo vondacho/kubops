@@ -5,10 +5,12 @@ import { errorMessage } from '../core/auth';
 import { Ui } from '../core/ui';
 import { StatusPill } from '../shared/status';
 import { TimeAgoPipe } from '../shared/time-ago';
+import { UsageBars } from '../shared/usage-bars';
+import { UsageHistoryCard } from '../shared/usage-history';
 
 @Component({
   selector: 'app-pod-detail',
-  imports: [RouterLink, StatusPill, TimeAgoPipe],
+  imports: [RouterLink, StatusPill, TimeAgoPipe, UsageBars, UsageHistoryCard],
   template: `
     <header class="page-head">
       <a routerLink="/pods" class="icon" aria-label="Back">‹</a>
@@ -26,6 +28,9 @@ import { TimeAgoPipe } from '../shared/time-ago';
           @if (p.node) { <dt>Node</dt><dd class="ellipsis">{{ p.node }}</dd> }
           @if (p.ip) { <dt>IP</dt><dd>{{ p.ip }}</dd> }
         </dl>
+        @if (podUsage(); as u) {
+          <app-usage-bars [figures]="u" />
+        }
         <div class="row actions">
           <a class="button" routerLink="/shell" [queryParams]="{ pod: p.name, container: container() }">Run command</a>
           <button class="danger" (click)="remove()" [disabled]="busy()">Delete pod</button>
@@ -35,6 +40,10 @@ import { TimeAgoPipe } from '../shared/time-ago';
       <p class="empty">Loading…</p>
     } @else {
       <p class="banner bad">Pod not found (it may have been replaced).</p>
+    }
+
+    @if (pod()) {
+      <app-usage-history [target]="historyTarget()" [figures]="podUsage()" />
     }
 
     <section class="card">
@@ -72,6 +81,9 @@ export class PodDetailPage {
 
   protected readonly pods = this.api.pods();
   protected readonly pod = computed(() => this.pods.value().find((p) => p.name === this.name()));
+  private readonly usage = this.api.usage();
+  protected readonly podUsage = computed(() => this.usage.value()?.pods.find((p) => p.name === this.name()));
+  protected readonly historyTarget = computed(() => ({ pod: this.name() }));
   protected readonly containers = computed(() => this.pod()?.containers ?? []);
   protected readonly container = signal<string | undefined>(undefined);
   protected readonly previous = signal(false);

@@ -36,6 +36,9 @@ rules:
   - apiGroups: [apps]
     resources: [deployments/scale, statefulsets/scale]
     verbs: [get, patch]
+  - apiGroups: [metrics.k8s.io] # live CPU and memory per pod (served by metrics-server)
+    resources: [pods]
+    verbs: [get, list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding # grants the home namespace
@@ -75,6 +78,9 @@ data:
   # Each one also needs a RoleBinding (deploy/namespace-access.yaml), or calls there are refused.
   # Empty = only the namespace kubops runs in.
   namespaces: ""
+  # Prometheus base URL for CPU and memory history (1h/6h/24h charts), reachable from the kubops pod,
+  # e.g. http://prometheus-server.monitoring.svc. Empty = live usage only, no history.
+  prometheus-url: ""
   # One regular expression per line. Empty = any command allowed.
   exec-allowlist: |
     ^hostname$
@@ -124,8 +130,15 @@ spec:
             # - { name: KUBECONFIG, value: /kubeconfig/config }
             - name: KUBOPS_EXEC_ALLOWLIST
               valueFrom: { configMapKeyRef: { name: kubops, key: exec-allowlist } }
+            - name: KUBOPS_PROMETHEUS_URL
+              valueFrom: { configMapKeyRef: { name: kubops, key: prometheus-url, optional: true } }
+            # If Prometheus wants a bearer token, store it in a Secret
+            # (kubectl create secret generic kubops-prometheus --from-file=token=<file>)
+            # and uncomment this, plus the matching volume and volumeMount below.
+            # - { name: KUBOPS_PROMETHEUS_TOKEN_FILE, value: /prometheus/token }
           volumeMounts:
             # - { name: kubeconfig, mountPath: /kubeconfig, readOnly: true }
+            # - { name: prometheus-token, mountPath: /prometheus, readOnly: true }
             - { name: journal, mountPath: /data }
             - { name: config, mountPath: /config, readOnly: true }
           readinessProbe:
@@ -142,6 +155,8 @@ spec:
       volumes:
         # - name: kubeconfig
         #   secret: { secretName: kubops-kubeconfig }
+        # - name: prometheus-token
+        #   secret: { secretName: kubops-prometheus }
         - name: journal
           persistentVolumeClaim: { claimName: kubops-journal }
         - name: config

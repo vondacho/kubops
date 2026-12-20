@@ -1,7 +1,7 @@
 import { HttpClient, httpResource } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { ExecResult, KubeEvent, Pod, Workload, WorkloadKind } from './models';
+import { ExecResult, HistoryRange, KubeEvent, NamespaceUsage, Pod, UsageHistory, Workload, WorkloadKind } from './models';
 import { NamespaceStore } from './namespace';
 
 /**
@@ -30,6 +30,17 @@ export class ClusterApi {
   }
   events() {
     return httpResource<KubeEvent[]>(this.resourceUrl('/events'), { defaultValue: [] });
+  }
+
+  /** Live usage, requests and limits of every app and pod (one call for the whole namespace). */
+  usage() {
+    return httpResource<NamespaceUsage>(this.resourceUrl('/usage'));
+  }
+
+  /** History of an app (`kind` and `name`) or of a pod (`pod`). */
+  history(target: { kind: WorkloadKind; name: string } | { pod: string }, range: HistoryRange) {
+    const path = 'pod' in target ? `/pods/${encodeURIComponent(target.pod)}/history` : `/workloads/${target.kind}/${encodeURIComponent(target.name)}/history`;
+    return firstValueFrom(this.http.get<UsageHistory>(this.url(path), { params: { range } }));
   }
 
   logs(pod: string, container?: string, previous = false, tail = 300) {

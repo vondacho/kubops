@@ -4,6 +4,7 @@ import { ClusterApi } from '../core/cluster-api';
 import { errorMessage } from '../core/auth';
 import { StatusPill } from '../shared/status';
 import { TimeAgoPipe } from '../shared/time-ago';
+import { formatBytes, formatCpu } from '../shared/format';
 
 @Component({
   selector: 'app-pods',
@@ -11,7 +12,7 @@ import { TimeAgoPipe } from '../shared/time-ago';
   template: `
     <header class="page-head">
       <h1>Pods</h1>
-      <button class="icon" (click)="list.reload()" [disabled]="list.isLoading()" aria-label="Refresh">↻</button>
+      <button class="icon" (click)="list.reload(); usage.reload()" [disabled]="list.isLoading()" aria-label="Refresh">↻</button>
     </header>
     <input type="search" class="search" placeholder="Filter pods…" [value]="filter()" (input)="setFilter($any($event.target).value)" />
 
@@ -25,6 +26,9 @@ import { TimeAgoPipe } from '../shared/time-ago';
             <div class="grow">
               <strong class="ellipsis">{{ p.name }}</strong>
               <small class="muted">{{ p.ready }} ready · {{ p.restarts }} restarts · {{ p.createdAt | timeAgo }}</small>
+              @if (usageOf(p.name); as u) {
+                <small class="muted">CPU {{ cpu(u.cpu) }} · Memory {{ bytes(u.memory) }}</small>
+              }
             </div>
             <app-status [value]="p.status" />
           </a>
@@ -45,6 +49,14 @@ export class PodsPage {
   protected readonly filter = linkedSignal(() => this.q() ?? '');
   protected readonly list = this.api.pods();
   protected readonly message = errorMessage;
+  protected readonly usage = this.api.usage();
+  protected readonly cpu = formatCpu;
+  protected readonly bytes = formatBytes;
+
+  protected usageOf(pod: string) {
+    const u = this.usage.value()?.pods.find((p) => p.name === pod);
+    return u && u.cpu !== null ? u : undefined;
+  }
   protected readonly filtered = computed(() => {
     const f = this.filter().toLowerCase();
     return this.list.value().filter((p) => !f || p.name.toLowerCase().includes(f) || p.status.toLowerCase().includes(f));
