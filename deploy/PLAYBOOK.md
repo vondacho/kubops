@@ -20,6 +20,7 @@ NS=kubops
 | fix something | [8](#8-troubleshooting) |
 | respond to a leak or misuse | [9](#9-security-incident) |
 | remove it | [10](#10-uninstall) |
+| reach it from my phone over Tailscale | [11](#11-phone-access-over-tailscale) |
 
 ## Know before you operate
 
@@ -31,6 +32,8 @@ NS=kubops
   every user's token, and the journal keeps the output. Section 1 avoids this.
 - **Configuration is read at startup.** Restart after any ConfigMap or Secret change.
 - **One replica only**, and each restart is a short outage: the journal is a single file on a ReadWriteOnce volume.
+- **Re-applying `kubops.yaml` also resets `KUBOPS_USER_HEADER`** to `x-forwarded-user`. If you identify users by
+  their Tailscale login (section 11), set it again after any re-apply.
 
 ## 1. Install
 
@@ -54,7 +57,7 @@ kubectl -n $NS rollout restart deployment/kubops
 kubectl -n $NS rollout status deployment/kubops
 ```
 
-Then run the health check. Expose the service through an HTTPS Ingress, since tokens travel in a request header, or keep it private and reach it over Tailscale (`deploy/tailscale.yaml`, README "Phone access over Tailscale").
+Then run the health check. Expose the service through an HTTPS Ingress, since tokens travel in a request header, or keep it private and reach it over Tailscale (section 11).
 
 ## 2. Health check
 
@@ -280,6 +283,7 @@ kubectl -n $NS logs deploy/kubops --previous
 | `500` with `ENOSPC` | journal volume full | see below |
 | Command times out | over 30 s (`KUBOPS_EXEC_TIMEOUT_MS`) | it may still be running in the pod; check before retrying |
 | Everyone is `anonymous` | no tokens, and no proxy header | treat as exposed: section 9 |
+| Tailscale problems | | section 11, troubleshooting |
 
 **Journal volume full.** kubops journals *after* acting, so a scale, restart or delete that returned `500`
 may have happened. Check the real state with `kubectl` before retrying. Then archive the journal
@@ -299,7 +303,8 @@ kubectl -n shop scale deployment/<name> --replicas=<n>
    ```sh
    kubectl -n $NS scale deployment/kubops --replicas=0
    ```
-   If only one token leaked, rotating it (section 5) may be enough.
+   If only one token leaked, rotating it (section 5) may be enough. Over Tailscale, removing the person or
+   device from the tailnet (admin console) cuts their access at once, without a restart.
 2. **Preserve the evidence.** Copy the journal using the maintenance pod from section 7, **without** the `rm` step.
    Keep the matching logs from your log stack.
 3. **Investigate.** List changes, commands and rejected logins:
@@ -320,8 +325,113 @@ Back up the journal first (section 7). Deleting the manifest deletes its volume 
 ```sh
 kubectl get rolebinding -A --field-selector metadata.name=kubops    # every namespace granted
 kubectl -n shop delete rolebinding kubops                           # repeat for each
+kubectl -n $NS delete -f deploy/tailscale.yaml --ignore-not-found   # if you set up section 11
 kubectl -n $NS delete -f deploy/kubops.yaml --ignore-not-found      # also deletes the cluster-wide ClusterRole
 kubectl -n $NS delete secret kubops-tokens
 ```
 
 If another kubops instance runs in this cluster, keep the ClusterRole: delete the other resources one by one.
+
+## 11. Phone access over Tailscale
+
+kubops gets a private HTTPS name on your tailnet, `https://kubops.<tailnet>.ts.net`, reachable only by the devices
+your tailnet policy allows. Nothing is exposed on the internet. The Tailscale steps below are a summary: the
+[operator docs](https://tailscale.com/kb/1236/kubernetes-operator) are the reference if a name or scope has changed.
+
+### Once per tailnet (admin console)
+
+1. **DNS**: enable MagicDNS and HTTPS certificates.
+2. **Access controls**: let the operator own the `tag:k8s` devices it creates, and let only the on-call group reach them:
+   ```json
+   "groups":    { "group:oncall": ["alice@example.com", "bob@example.com"] },
+   "tagOwners": { "tag:k8s-operator": [], "tag:k8s": ["tag:k8s-operator"] },
+   "grants":    [ { "src": ["group:oncall"], "dst": ["tag:k8s"], "ip": ["tcp:443"] } ]
+   ```
+   Merge these into your existing policy. Other `tag:k8s` services become reachable by the group too: give kubops its
+   own tag with the `tailscale.com/tags` annotation in `deploy/tailscale.yaml` if that is too wide.
+3. **OAuth client** (Settings › OAuth clients): tag `tag:k8s-operator`, with the scopes the operator docs list. Keep
+   the client ID and secret for the next step.
+
+### Once per cluster
+
+```sh
+helm repo add tailscale https://pkgs.tailscale.com/helmcharts
+helm repo update
+read -s TS_CLIENT_SECRET                 # paste the secret: keeps it out of your shell history
+helm upgrade --install tailscale-operator tailscale/tailscale-operator \
+  --namespace tailscale --create-namespace \
+  --set-string oauth.clientId=<client id> \
+  --set-string oauth.clientSecret="$TS_CLIENT_SECRET" \
+  --wait
+kubectl -n tailscale get pods            # operator Running
+```
+
+Keep the `tailscale` namespace: the NetworkPolicy in `deploy/tailscale.yaml` admits only pods from it.
+
+### Expose kubops
+
+```sh
+kubectl -n $NS apply -f deploy/tailscale.yaml
+kubectl -n $NS get ingress kubops        # ADDRESS shows kubops.<tailnet>.ts.net after a minute
+```
+
+The first HTTPS request can take up to a minute while the certificate is issued.
+
+Check that nothing else in the cluster can reach kubops any more (needs a CNI that enforces NetworkPolicy):
+
+```sh
+kubectl -n default run np-check --rm -it --restart=Never --image=curlimages/curl -- \
+  curl -sS -m 5 http://kubops.$NS.svc/api/healthz       # must time out
+```
+
+If it answers, the identity header in the next step could be forged from inside the cluster: keep tokens.
+
+### On each phone
+
+1. Install the Tailscale app and sign in to the tailnet.
+2. With Tailscale on, open `https://kubops.<tailnet>.ts.net`, and add it to the home screen.
+3. With tokens still enabled, sign in once with the person's token as before.
+
+### Optional: identify users by their Tailscale login
+
+Drop tokens: the journal then records each person's tailnet login. Do this only once the NetworkPolicy check above
+times out, and only if kubops has no other way in (no other Ingress, LoadBalancer or NodePort).
+
+```sh
+kubectl -n $NS set env deployment/kubops KUBOPS_USER_HEADER=tailscale-user-login
+kubectl -n $NS get secret kubops-tokens -o yaml > kubops-tokens.backup.yaml    # holds secrets: store it safely
+kubectl -n $NS delete secret kubops-tokens
+kubectl -n $NS rollout restart deployment/kubops
+kubectl -n $NS rollout status deployment/kubops
+kubectl -n $NS logs deploy/kubops | grep 'kubops listening'                     # "auth":"header:tailscale-user-login"
+```
+
+Then open a few screens on the phone and check the journal:
+
+```sh
+kubectl -n $NS exec deploy/kubops -- tail -n 5 /data/journal.jsonl | jq -r .user  # tailnet logins, not "anonymous"
+```
+
+If you see `anonymous`, the header is not reaching kubops: roll back at once (below). Devices with a tag, rather
+than a person's login, carry no login and show as `anonymous` too.
+
+### Roll back
+
+```sh
+kubectl -n $NS apply -f kubops-tokens.backup.yaml                              # if you dropped tokens
+kubectl -n $NS set env deployment/kubops KUBOPS_USER_HEADER=x-forwarded-user
+kubectl -n $NS rollout restart deployment/kubops
+kubectl -n $NS delete -f deploy/tailscale.yaml                                 # to stop Tailscale access entirely
+```
+
+### Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Ingress has no ADDRESS | operator not running, or OAuth client refused | `kubectl -n tailscale logs deploy/operator`; check the client's tag and scopes |
+| Phone cannot resolve `kubops.<tailnet>.ts.net` | Tailscale off on the phone, or MagicDNS disabled | turn Tailscale on; check DNS settings in the admin console |
+| Name resolves, connection refused or times out | tailnet policy does not let this person reach `tag:k8s` | check `groups` and `grants`; the admin console's access preview helps |
+| Proxy reaches nothing (502 or timeout) | proxies not in the `tailscale` namespace, so the NetworkPolicy blocks them | `kubectl get pods -A -l tailscale.com/managed=true`; fix the namespace in the policy |
+| Certificate warning | HTTPS certificates disabled, or first request still in progress | enable HTTPS in the admin console; retry after a minute |
+| Everyone is `anonymous` after dropping tokens | header not passed, or a re-apply reset `KUBOPS_USER_HEADER` | roll back, then check the env var |
+
