@@ -160,6 +160,9 @@ body.m .gcard { padding: 18px; }
 body.m .guardfill .gcard h3 { font-size: 20px; }
 body.m .term { margin-top: 20px; padding: 18px; overflow-x: auto; }
 body.m .term p { font-size: 14px !important; line-height: 1.7 !important; }
+body.m .flow { display: grid !important; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 22px !important; }
+body.m .flow x-connector { display: none; }
+body.m .flow p { width: auto !important; font-size: 16px !important; padding: 12px 14px !important; }
 body.m .close-foot { margin-top: 24px !important; }
 body.m #toggle-full { display: none; }
 @media (prefers-reduced-motion: reduce) { #deck * { animation: none !important; } }
@@ -351,7 +354,7 @@ body.m #toggle-full { display: none; }
 <p class="eyebrow">Getting there · Tailscale</p>
 <h2>Reach it privately</h2>
 <p class="lead">Open kubops from anywhere with the Tailscale app on, without putting it on the internet.</p>
-<div style="display:flex; align-items:stretch; margin-top:48px;">
+<div class="flow" style="display:flex; align-items:stretch; margin-top:48px;">
 <p style="margin:0; flex:none; width:256px; box-sizing:border-box; padding:20px 20px; background:var(--card); border:1px solid var(--line); border-radius:14px; font-size:24px; line-height:1.4; color:var(--body);"><b style="color:var(--ink)">1. Phone</b><br>Tailscale app on</p>
 <x-connector style="width:48px; height:2px; align-self:center; color:var(--accent)"></x-connector>
 <p style="margin:0; flex:none; width:256px; box-sizing:border-box; padding:20px 20px; background:var(--card); border:1px solid var(--line); border-radius:14px; font-size:24px; line-height:1.4; color:var(--body);"><b style="color:var(--ink)">2. Your tailnet</b><br>encrypted, private</p>
