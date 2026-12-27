@@ -461,8 +461,67 @@ kubectl top pods -n shop                                # what kubops will show
 kubectl auth can-i list pods.metrics.k8s.io -n shop --as=system:serviceaccount:$NS:kubops   # yes
 ```
 
-If the API service is missing, install metrics-server (its project publishes a manifest and a Helm chart;
-managed clusters often have it already). If `can-i` says no, add the rule (section 3, upgrade).
+If the API service is missing, install metrics-server (below). If `can-i` says no, add the rule
+(section 3, upgrade).
+
+### Install metrics-server
+
+metrics-server is cluster-wide and serves `kubectl top` and every HorizontalPodAutoscaler too, so install it
+once per cluster, with cluster-admin rights, and check first that nobody already runs it:
+
+```sh
+kubectl get apiservice v1beta1.metrics.k8s.io           # NotFound = not installed
+kubectl get deploy -A | grep -i metrics-server
+```
+
+Where it may already be:
+
+| Cluster | metrics-server |
+|---|---|
+| GKE, AKS | installed and managed by the provider: don't install another one |
+| k3s, RKE2 | bundled |
+| minikube | `minikube addons enable metrics-server` |
+| EKS, kubeadm, kind, Docker Desktop | install it yourself, as below |
+
+**Install** with the project's release manifest, pinned to a version (v0.9.2 is the latest at the time of
+writing; see the releases of `kubernetes-sigs/metrics-server` on GitHub). It creates its Deployment,
+Service and RBAC in `kube-system`, and registers the `v1beta1.metrics.k8s.io` API service:
+
+```sh
+MS_VERSION=v0.9.2
+kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/$MS_VERSION/components.yaml
+kubectl -n kube-system rollout status deployment/metrics-server
+kubectl wait --for=condition=Available apiservice/v1beta1.metrics.k8s.io --timeout=2m
+kubectl top nodes                                       # numbers, after up to a minute
+```
+
+Or with Helm, if your cluster add-ons are managed that way (chart repository
+`https://kubernetes-sigs.github.io/metrics-server/`):
+
+```sh
+helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/
+helm upgrade --install metrics-server metrics-server/metrics-server -n kube-system
+```
+
+**Kubelets with self-signed certificates** (kind, Docker Desktop, many kubeadm and lab clusters): the pod
+runs but never becomes ready, and its log shows `x509: cannot validate certificate … doesn't contain any IP
+SANs`. The proper fix is kubelet serving certificates signed by the cluster CA (kubeadm's
+`serverTLSBootstrap: true`). On a test cluster you can instead skip the check; metrics-server then trusts
+whatever answers on the kubelet port:
+
+```sh
+kubectl -n kube-system patch deployment metrics-server --type=json \
+  -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+# Helm: add  --set 'args={--kubelet-insecure-tls}'
+```
+
+Re-applying the manifest removes that flag: patch again after an upgrade.
+
+**Upgrade** by applying the manifest of the newer version (or `helm upgrade`). **Uninstall** with
+`kubectl delete -f` on the same URL, only if you installed it: `kubectl top` and every autoscaler in the
+cluster stop working, and kubops says "Live usage unavailable".
+
+Once the API service is `Available`, reopen kubops: the app cards show CPU and memory, with no kubops restart.
 
 ### History (Prometheus)
 
@@ -490,7 +549,10 @@ To turn history off, set `prometheus-url` back to `""` and restart.
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| "Live usage unavailable: no metrics API" | metrics-server not installed or not ready | `kubectl get apiservice v1beta1.metrics.k8s.io`; install or repair metrics-server |
+| "Live usage unavailable: no metrics API" | metrics-server not installed or not ready | `kubectl get apiservice v1beta1.metrics.k8s.io`; install it (above) |
+| metrics-server pod not ready, log shows `x509` | kubelet certificates are self-signed | see "Kubelets with self-signed certificates" above |
+| API service `False (FailedDiscoveryCheck)`, `context deadline exceeded` | the API server cannot reach the metrics-server pod on port 10250 | allow it in firewalls and NetworkPolicies (common on EKS with custom security groups) |
+| `kubectl top` says `metrics not available yet` | just installed | wait a minute; metrics-server needs one scrape of each kubelet |
 | "Live usage unavailable: kubops may not read metrics.k8s.io pods" | ClusterRole lacks the rule | section 3, upgrade |
 | Usage shows for pods but not for an app | the app's selector does not match its pods' labels | `kubectl -n shop get deploy <name> -o jsonpath='{.spec.selector}'` |
 | "History is off" on the app screen | `prometheus-url` empty, or not restarted since | set it, then restart |
